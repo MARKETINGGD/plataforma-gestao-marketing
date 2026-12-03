@@ -677,8 +677,17 @@ router.get('/summary', requireAuth, (req, res) => {
   // 4 barras de sempre, ver loadHome() no app.js, mas o número por trás
   // não pode quebrar por causa disso). 97ª rodada: mesma lógica pro status
   // novo "aprovado".
-  const summary = { a_fazer: 0, andamento: 0, em_revisao: 0, em_refacao: 0, aprovacao: 0, aprovado: 0, concluida: 0, atrasada: 0 };
-  const lists = { a_fazer: [], andamento: [], em_revisao: [], em_refacao: [], aprovacao: [], aprovado: [], concluida: [], atrasada: [] };
+  // Correção de bug (158ª rodada): faltava a chave `pausado` aqui --
+  // `STATUSES` (linha ~59) já incluía esse status desde que o "Pausado"
+  // foi adicionado, mas esses dois objetos nunca foram atualizados. Toda
+  // vez que existisse QUALQUER demanda com status 'pausado', o
+  // `lists[d.status].push(...)` lá embaixo quebrava com "Cannot read
+  // properties of undefined (reading 'push')" -- e como é um forEach
+  // sobre TODAS as demandas, isso derrubava o /summary inteiro (erro
+  // 500), fazendo o resumo de Demandas da tela Início sumir pra
+  // QUALQUER pessoa, não só pra quem tinha a demanda pausada.
+  const summary = { a_fazer: 0, andamento: 0, em_revisao: 0, em_refacao: 0, aprovacao: 0, aprovado: 0, pausado: 0, concluida: 0, atrasada: 0 };
+  const lists = { a_fazer: [], andamento: [], em_revisao: [], em_refacao: [], aprovacao: [], aprovado: [], pausado: [], concluida: [], atrasada: [] };
   const toLite = (d) => ({
     id: d.id,
     title: d.title,

@@ -111,6 +111,16 @@ function sendEmailToUsers(userIds, { subject, text, html, attachments } = {}) {
         text: text || '',
         html: html || `<p>${String(text || '').replace(/\n/g, '<br>')}</p>`,
         attachments: attachments || undefined
+      }).then((info) => {
+        // 158ª rodada: antes um envio com sucesso não deixava nenhum
+        // rastro no log -- impossível diferenciar "nunca tentou enviar"
+        // de "enviou certinho" só olhando o log do Railway. Esse log de
+        // sucesso é só INFORMATIVO (não é erro, não entra no audit log
+        // -- isso continua reservado só pra falha de verdade, 110ª
+        // rodada); `accepted`/`rejected` vêm do próprio Gmail/SMTP:
+        // `accepted` não garantido cair na caixa principal (pode cair em
+        // spam), só confirma que o servidor de e-mail aceitou a mensagem.
+        console.log(`[mailer] e-mail aceito pelo servidor SMTP pra ${r.email} (assunto: "${subject || 'Notificação'}") -- messageId: ${info && info.messageId}, aceitos: ${JSON.stringify(info && info.accepted)}, rejeitados: ${JSON.stringify(info && info.rejected)}`);
       }).catch((err) => {
         console.warn(`[mailer] falha ao enviar e-mail pra ${r.email}:`, err && err.message);
         // 110ª rodada, correção de bug: antes essa falha só ficava no log

@@ -2207,12 +2207,28 @@
   };
   $('#loginPassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#loginSubmit').click(); });
 
-  // Ainda nao existe fluxo de redefinicao de senha por e-mail (precisaria
-  // de um servico de envio configurado) -- por enquanto so orienta a
-  // pessoa a pedir pra um admin trocar a senha dela pela tela Usuarios.
-  $('#loginForgotBtn').onclick = () => {
-    $('#loginError').textContent = 'Peça para um administrador da plataforma redefinir sua senha em Usuários.';
-    $('#loginError').hidden = false;
+  // Fluxo "esqueci minha senha" (158ª rodada, pedido da Raquel): pede
+  // pro backend gerar e enviar por e-mail uma senha nova pro usuario
+  // informado no campo Usuario. A resposta do backend e sempre generica
+  // (nunca revela se o usuario existe/tem e-mail cadastrado), entao so
+  // exibimos essa mensagem -- nunca um "deu certo"/"nao existe" diferente.
+  $('#loginForgotBtn').onclick = async () => {
+    const username = $('#loginUsername').value.trim();
+    $('#loginError').hidden = true;
+    $('#loginInfo').hidden = true;
+    if (!username) {
+      $('#loginError').textContent = 'Preencha o campo Usuário antes de clicar em "Esqueci minha senha".';
+      $('#loginError').hidden = false;
+      return;
+    }
+    try {
+      const data = await api('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ username }) });
+      $('#loginInfo').textContent = data.message;
+      $('#loginInfo').hidden = false;
+    } catch (e) {
+      $('#loginError').textContent = e.message;
+      $('#loginError').hidden = false;
+    }
   };
 
   // Tema escuro (14ª melhoria) -- alterna e salva no perfil (persiste

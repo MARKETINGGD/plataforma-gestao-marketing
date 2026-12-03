@@ -9,6 +9,9 @@ const { nanoid } = require('../utils/id');
 const { requireAuth, requireSuperAdmin, JWT_SECRET } = require('../middleware/auth');
 const { logAudit } = require('../utils/audit');
 const { msLockedFor, registerFailedAttempt, registerSuccessfulLogin, LOCKOUT_MS } = require('../utils/loginRateLimit');
+const { isInResetCooldown, registerResetRequest } = require('../utils/passwordResetRateLimit');
+const { sendEmailToUsers } = require('../utils/mailer');
+const crypto = require('crypto');
 
 const router = express.Router();
 
@@ -160,6 +163,20 @@ function validColor(color) {
   return /^#[0-9a-fA-F]{6}$/.test(color) ? color : null;
 }
 
+// Alfabeto sem caracteres ambíguos (sem 0/O, 1/l/I) -- a pessoa pode
+// precisar digitar essa senha temporária de cabeça/no celular, então
+// evita confusão visual. 10 caracteres é bem acima do mínimo de 6
+// exigido no resto da Plataforma, e crypto.randomInt (não Math.random)
+// garante que não dá pra prever/repetir a sequência.
+const TEMP_PASSWORD_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+function generateTempPassword() {
+  let out = '';
+  for (let i = 0; i < 10; i += 1) {
+    out += TEMP_PASSWORD_ALPHABET[crypto.randomInt(0, TEMP_PASSWORD_ALPHABET.length)];
+  }
+  return out;
+}
+
 function signToken(user) {
   return jwt.sign(
     { id: user.id, username: user.username, role: user.isSuperAdmin ? 'super_admin' : 'user' },
@@ -304,6 +321,53 @@ router.post('/login', (req, res) => {
   }
   registerSuccessfulLogin(username);
   res.json({ token: signToken(user), user: publicUser(user) });
+});
+
+// Pedido da Raquel: "preciso que a equipe receba um e-mail toda vez que
+// tiverem dificuldade c a senha, tipo um e-mail de nova senha sabe?" --
+// o botão "Esqueci minha senha" da tela de login (ver public/app.js) só
+// orientava a pedir pra um admin trocar manualmente até agora. Gera uma
+// senha temporária nova de verdade (já troca a senha do cadastro) e
+// manda por e-mail pro endereço já cadastrado da pessoa (campo `email`,
+// 109ª rodada) -- usa o MESMO serviço (utils/mailer.js) já usado pros
+// outros avisos automáticos, então só sai e-mail de verdade depois que
+// as variáveis SMTP_* estiverem configuradas no Railway (sem isso, o
+// endpoint responde normal mas nenhum e-mail sai -- mesmo comportamento
+// de "canal desligado" que o mailer já tem).
+//
+// Resposta SEMPRE genérica, exista ou não esse usuário, tenha ou não
+// e-mail cadastrado -- não dá pra descobrir de fora quais usuários
+// existem tentando usuário por usuário. Nunca loga a senha nova em
+// nenhum lugar (nem no audit log) -- só ela existe, só no e-mail.
+router.post('/forgot-password', (req, res) => {
+  const { username } = req.body || {};
+  const RESPOSTA_GENERICA = { ok: true, message: 'Se esse usuário existir e tiver um e-mail cadastrado, uma senha nova foi enviada pra ele(a) agora.' };
+  if (!username || !username.trim()) {
+    return res.status(400).json({ error: 'Informe seu usuário.' });
+  }
+  if (isInResetCooldown(username)) {
+    return res.json(RESPOSTA_GENERICA);
+  }
+  registerResetRequest(username);
+
+  const user = db.get('users').find({ username: username.trim() }).value();
+  if (user && user.email && user.email.trim()) {
+    const novaSenha = generateTempPassword();
+    db.get('users').find({ id: user.id }).assign({ passwordHash: bcrypt.hashSync(novaSenha, 10) }).write();
+    logAudit({
+      user: null,
+      entityType: 'user',
+      entityId: user.id,
+      entityLabel: user.username,
+      action: 'password_reset_by_email',
+      details: 'Senha redefinida via "Esqueci minha senha" -- nova senha enviada por e-mail (nunca gravada em texto aqui).'
+    });
+    sendEmailToUsers([user.id], {
+      subject: 'Sua nova senha de acesso à Papoi',
+      text: `Oi, ${user.name || user.username}!\n\nVocê (ou alguém) pediu pra redefinir sua senha de acesso à Plataforma de Gestão de Marketing.\n\nSua nova senha de acesso é: ${novaSenha}\n\nEntre com ela e, se quiser, troque por uma de sua preferência em Configurações > Minha conta.\n\nSe você não pediu essa redefinição, avise um administrador da plataforma.`
+    });
+  }
+  res.json(RESPOSTA_GENERICA);
 });
 
 router.get('/me', requireAuth, (req, res) => {

@@ -90,7 +90,13 @@ function resolveEmails(userIds) {
 // "Fire and forget" -- nunca lança erro pra quem chamou (mesma garantia
 // de sendPushToUsers em utils/webPush.js); falha de envio só loga, nunca
 // quebra o fluxo de quem criou o recado/aprovou o post/etc.
-function sendEmailToUsers(userIds, { subject, text, html } = {}) {
+//
+// `attachments` (158ª rodada, pedido da Raquel: "deixe na id visual do
+// papoi") -- repassado direto pro nodemailer (formato `{filename,
+// content, cid}` etc., ver docs do nodemailer); usado pra embutir a
+// logo da Papoi inline no e-mail (via cid) sem depender de carregar
+// imagem externa -- ver utils/emailTemplate.js.
+function sendEmailToUsers(userIds, { subject, text, html, attachments } = {}) {
   try {
     const t = getTransporter();
     if (!t) return;
@@ -103,7 +109,8 @@ function sendEmailToUsers(userIds, { subject, text, html } = {}) {
         to: r.email,
         subject: `[Papoi] ${subject || 'Notificação'}`,
         text: text || '',
-        html: html || `<p>${String(text || '').replace(/\n/g, '<br>')}</p>`
+        html: html || `<p>${String(text || '').replace(/\n/g, '<br>')}</p>`,
+        attachments: attachments || undefined
       }).catch((err) => {
         console.warn(`[mailer] falha ao enviar e-mail pra ${r.email}:`, err && err.message);
         // 110ª rodada, correção de bug: antes essa falha só ficava no log

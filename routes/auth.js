@@ -11,7 +11,12 @@ const { logAudit } = require('../utils/audit');
 const { msLockedFor, registerFailedAttempt, registerSuccessfulLogin, LOCKOUT_MS } = require('../utils/loginRateLimit');
 const { isInResetCooldown, registerResetRequest } = require('../utils/passwordResetRateLimit');
 const { sendEmailToUsers } = require('../utils/mailer');
+const { renderBrandedEmail, papoiLogoAttachment, COLOR_PRIMARY_DARK, COLOR_BORDER } = require('../utils/emailTemplate');
 const crypto = require('crypto');
+
+// Mesmo padrão de utils/metaPublisher.js / utils/socialAccounts.js pra
+// montar URL absoluta da Papoi (usada no botão do e-mail de senha nova).
+const APP_BASE_URL = (process.env.PAPOI_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
 
 const router = express.Router();
 
@@ -362,9 +367,32 @@ router.post('/forgot-password', (req, res) => {
       action: 'password_reset_by_email',
       details: 'Senha redefinida via "Esqueci minha senha" -- nova senha enviada por e-mail (nunca gravada em texto aqui).'
     });
+    const textoSimples = `Oi, ${user.name || user.username}!\n\nVocê (ou alguém) pediu pra redefinir sua senha de acesso à Plataforma de Gestão de Marketing.\n\nSua nova senha de acesso é: ${novaSenha}\n\nEntre com ela e, se quiser, troque por uma de sua preferência em Configurações > Minha conta.\n\nSe você não pediu essa redefinição, avise um administrador da plataforma.`;
+    // 158ª rodada, pedido da Raquel: "deixe na id visual do papoi" -- usa
+    // o mesmo template visual (utils/emailTemplate.js, degradê de marca +
+    // logo) dos outros e-mails que forem adotando esse padrão. A senha
+    // nova fica num "cartão" destacado, fácil de bater o olho e copiar.
+    const htmlBranded = renderBrandedEmail({
+      bodyHtml: `
+        <p style="margin:0 0 16px 0;">Oi, <strong>${user.name || user.username}</strong>!</p>
+        <p style="margin:0 0 16px 0;">Você (ou alguém) pediu pra redefinir sua senha de acesso à Plataforma de Gestão de Marketing.</p>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px 0;">
+          <tr>
+            <td align="center" style="background-color:#f5f3ff;border:1px solid ${COLOR_BORDER};border-radius:10px;padding:16px;">
+              <span style="display:block;font-size:12px;color:#6b7670;margin-bottom:6px;">Sua nova senha de acesso</span>
+              <span style="display:block;font-family:'Courier New', Courier, monospace;font-size:22px;font-weight:700;letter-spacing:2px;color:${COLOR_PRIMARY_DARK};">${novaSenha}</span>
+            </td>
+          </tr>
+        </table>
+        <p style="margin:0 0 8px 0;">Entre com ela e, se quiser, troque por uma de sua preferência em <strong>Configurações &gt; Minha conta</strong>.</p>
+        <p style="margin:0;color:#6b7670;font-size:13px;">Se você não pediu essa redefinição, avise um administrador da plataforma.</p>`,
+      cta: { text: 'Entrar na Papoi', url: APP_BASE_URL }
+    });
     sendEmailToUsers([user.id], {
       subject: 'Sua nova senha de acesso à Papoi',
-      text: `Oi, ${user.name || user.username}!\n\nVocê (ou alguém) pediu pra redefinir sua senha de acesso à Plataforma de Gestão de Marketing.\n\nSua nova senha de acesso é: ${novaSenha}\n\nEntre com ela e, se quiser, troque por uma de sua preferência em Configurações > Minha conta.\n\nSe você não pediu essa redefinição, avise um administrador da plataforma.`
+      text: textoSimples,
+      html: htmlBranded,
+      attachments: [papoiLogoAttachment()]
     });
   }
   res.json(RESPOSTA_GENERICA);

@@ -960,7 +960,15 @@ router.put('/catalogo-revisoes/:id', requireAuth, requireProdutosEdit, (req, res
   const updates = { updatedAt: new Date().toISOString(), updatedBy: req.user.id, updatedByName: req.user.name };
   if (b.pessoas !== undefined) {
     const pessoas = sanitizePessoas(b.pessoas);
-    if (pessoas.length === 0) return res.status(400).json({ error: 'Informe pelo menos 1 pessoa.' });
+    // Planilha automática (`catalogRevisaoSessaoId` setado, ver
+    // criarPlanilhaRevisaoAutomatica) já tem `revisores` preenchido
+    // sozinho -- "pessoas" aqui vira só um extra opcional, não precisa
+    // de nenhuma pra poder salvar (ex.: só pra anexar o arquivo
+    // revisado). Planilha criada à mão continua exigindo pelo menos 1,
+    // do jeito que sempre funcionou.
+    if (pessoas.length === 0 && !existing.catalogRevisaoSessaoId) {
+      return res.status(400).json({ error: 'Informe pelo menos 1 pessoa.' });
+    }
     updates.pessoas = pessoas;
   }
   if (b.data !== undefined) updates.data = str(b.data);
@@ -1074,6 +1082,65 @@ function requireCatalogRevisaoResolver(req, res, next) {
   next();
 }
 
+// Pedido da Raquel (continuação da 158ª rodada): sempre que uma sessão de
+// revisão com marcação é criada, cria junto (automaticamente) uma
+// "planilha de revisão" (a tela antiga/simples de "Pessoas | Data |
+// Arquivo revisado", coleção `produtosCatalogoRevisoes` -- ver comentário
+// grande mais acima). Essa planilha fica LIGADA à sessão via
+// `catalogRevisaoSessaoId`, e o campo novo `revisores` vai sendo
+// preenchido sozinho (nome + setor + horário) conforme as pessoas forem
+// corrigindo -- ver registrarRevisorNaPlanilhaAutomatica, chamada nas
+// rotas de criar anotação (autenticada e do link externo). O campo
+// `pessoas` (antigo, texto livre) continua existindo do jeito que
+// sempre funcionou, pra quem cria planilha manualmente -- essa aqui só
+// soma o campo novo por cima.
+//
+// Setor de quem corrige: quem acessa pelo LINK EXTERNO já digita o
+// próprio setor (nome+setor obrigatórios, ver mais abaixo) -- usa
+// exatamente isso. Quem já está LOGADO na Papoi e marca direto (sem
+// passar pelo link) é sempre considerado do setor de Marketing (decisão
+// da Raquel: "quem ja esta logado no setor é setor de mkt, apenas isso,
+// use sempre o setor").
+const CATALOG_REVISAO_SETOR_INTERNO = 'Marketing';
+
+function criarPlanilhaRevisaoAutomatica(session, req) {
+  const item = {
+    id: nanoid(),
+    pessoas: [],
+    data: new Date().toISOString().slice(0, 10),
+    arquivo: null,
+    catalogRevisaoSessaoId: session.id,
+    // Guarda o título/marca já formatados (não só o id) -- assim a
+    // planilha continua identificável mesmo se a sessão de marcação for
+    // excluída depois (a planilha NÃO é apagada junto, ver DELETE
+    // /catalogo-revisao-sessoes/:id -- fica como registro histórico de
+    // quem corrigiu).
+    tituloSessao: session.titulo || BRAND_LABEL_PT[session.brand] || session.brand,
+    revisores: [],
+    createdAt: new Date().toISOString(),
+    createdBy: req.user.id,
+    createdByName: req.user.name,
+    updatedAt: new Date().toISOString()
+  };
+  db.get('produtosCatalogoRevisoes').push(item).write();
+  return item;
+}
+
+// Registra (1 vez só por pessoa, por sessão -- identificada por
+// `viewerKey`, mesmo identificador já usado nas reações/respostas das
+// marcações) quem corrigiu na planilha automática ligada a essa sessão.
+// Se a sessão não tiver planilha ligada (ex.: sessão criada ANTES dessa
+// funcionalidade existir), simplesmente não faz nada -- não quebra a
+// criação da marcação em si.
+function registrarRevisorNaPlanilhaAutomatica(sessaoId, { viewerKey, nome, setor }) {
+  const planilha = db.get('produtosCatalogoRevisoes').find({ catalogRevisaoSessaoId: sessaoId }).value();
+  if (!planilha) return;
+  const revisores = planilha.revisores || [];
+  if (revisores.some((r) => r.viewerKey === viewerKey)) return;
+  const novosRevisores = revisores.concat([{ viewerKey, nome, setor, quando: new Date().toISOString() }]);
+  db.get('produtosCatalogoRevisoes').find({ id: planilha.id }).assign({ revisores: novosRevisores, updatedAt: new Date().toISOString() }).write();
+}
+
 function serializeCatalogRevisaoSessao(s) {
   if (!s) return null;
   return {
@@ -1119,6 +1186,7 @@ router.post('/catalogo-revisao-sessoes', requireAuth, requireProdutosEdit, (req,
     updatedAt: new Date().toISOString()
   };
   db.get('catalogRevisaoSessoes').push(session).write();
+  criarPlanilhaRevisaoAutomatica(session, req);
   logAudit({ user: req.user, entityType: 'catalogoRevisaoSessao', entityId: session.id, entityLabel: session.titulo || brand, action: 'create' });
   res.json({ session: serializeCatalogRevisaoSessao(session) });
 });
@@ -1295,6 +1363,7 @@ router.post('/catalogo-revisao-sessoes/:id/anotacoes', requireAuth, (req, res) =
     respostas: []
   }, out);
   db.get('catalogRevisaoAnotacoes').push(anotacao).write();
+  registrarRevisorNaPlanilhaAutomatica(req.params.id, { viewerKey: `u:${req.user.id}`, nome: req.user.name, setor: CATALOG_REVISAO_SETOR_INTERNO });
   res.json({ anotacao: serializeCatalogRevisaoAnotacao(anotacao, `u:${req.user.id}`), authorToken });
 });
 
@@ -1420,6 +1489,7 @@ router.post('/catalogo-revisao-sessoes/public/:token/anotacoes', (req, res) => {
     respostas: []
   }, out);
   db.get('catalogRevisaoAnotacoes').push(anotacao).write();
+  registrarRevisorNaPlanilhaAutomatica(session.id, { viewerKey: `v:${nomeTrim}|${setorTrim}`, nome: nomeTrim, setor: setorTrim });
   logAudit({ user: { id: null, name: `${nomeTrim} (${setorTrim}) -- via link externo` }, entityType: 'catalogoRevisaoAnotacao', entityId: anotacao.id, entityLabel: `página ${anotacao.page}`, action: 'create', details: 'Marcação criada por visitante via link externo.' });
   res.json({ anotacao: serializeCatalogRevisaoAnotacao(anotacao, `v:${nomeTrim}|${setorTrim}`), authorToken });
 });

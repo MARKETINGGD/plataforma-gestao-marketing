@@ -11798,12 +11798,38 @@
   // produtos.js, confirmar com ela).
   let catalogoRevisaoItems = [];
   let editingCatalogoRevisaoId = null;
+  let editingCatalogoRevisaoAuto = false;
   async function loadCatalogoRevisoes() {
     try {
       const data = await api('/api/produtos/catalogo-revisoes');
       catalogoRevisaoItems = data.items || [];
       renderCatalogoRevisoes();
     } catch (e) { alert(e.message); }
+  }
+  // Pedido da Raquel (continuação da 158ª rodada): planilha criada
+  // automaticamente junto com cada sessão de "Revisão com marcação" (ver
+  // criarPlanilhaRevisaoAutomatica no backend) vem com `revisores`
+  // (nome+setor+horário, preenchido sozinho conforme as pessoas forem
+  // corrigindo) -- mostra isso agrupado por setor, sem precisar editar
+  // nada manualmente. `pessoas` (o campo antigo, texto livre) continua
+  // funcionando do jeito que sempre funcionou pras planilhas criadas à
+  // mão.
+  function catalogoRevisaoRevisoresAgrupadosHtml(revisores) {
+    if (!revisores || !revisores.length) return null;
+    const porSetor = {};
+    revisores.forEach((r) => {
+      const setor = r.setor || 'Sem setor';
+      (porSetor[setor] = porSetor[setor] || []).push(r);
+    });
+    const setores = Object.keys(porSetor).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    return setores.map((setor) => {
+      const nomes = porSetor[setor]
+        .slice()
+        .sort((a, b) => String(a.quando || '').localeCompare(String(b.quando || '')))
+        .map((r) => `${r.nome} (${catalogRevisaoFmtQuando(r.quando)})`)
+        .join(', ');
+      return `<div><strong>${escapeHtml(setor)}:</strong> ${escapeHtml(nomes)}</div>`;
+    }).join('');
   }
   function renderCatalogoRevisoes() {
     const canEdit = canEditProdutos();
@@ -11813,8 +11839,17 @@
     $('#catalogoRevisaoEmpty').hidden = catalogoRevisaoItems.length > 0;
     catalogoRevisaoItems.forEach((it) => {
       const tr = document.createElement('tr');
+      const grupos = catalogoRevisaoRevisoresAgrupadosHtml(it.revisores);
+      const pessoasManuais = (it.pessoas || []).join(', ');
+      let pessoasHtml;
+      if (grupos && pessoasManuais) pessoasHtml = escapeHtml(pessoasManuais) + grupos;
+      else if (grupos) pessoasHtml = grupos;
+      else if (pessoasManuais) pessoasHtml = escapeHtml(pessoasManuais);
+      else if (it.catalogRevisaoSessaoId) pessoasHtml = '<span class="muted">Ninguém corrigiu ainda</span>';
+      else pessoasHtml = '—';
       tr.innerHTML = `
-        <td>${escapeHtml((it.pessoas || []).join(', '))}</td>
+        <td>${it.catalogRevisaoSessaoId ? escapeHtml(it.tituloSessao || '') : '<span class="muted">(manual)</span>'}</td>
+        <td>${pessoasHtml}</td>
         <td>${it.data ? fmtDate(it.data) : '—'}</td>
         <td>${it.arquivo ? `<a href="${it.arquivo.url}" target="_blank" rel="noopener">${escapeHtml(it.arquivo.name)}</a>` : '—'}</td>
         <td></td>
@@ -11863,9 +11898,19 @@
   };
   function openCatalogoRevisaoForm(item) {
     editingCatalogoRevisaoId = item ? item.id : null;
+    editingCatalogoRevisaoAuto = !!(item && item.catalogRevisaoSessaoId);
     $('#catalogoRevisaoFormTitle').textContent = item ? 'Editar planilha de revisão' : 'Nova planilha de revisão';
     $('#catalogoRevisaoFormData').value = item ? (item.data || '') : '';
     renderCatalogoRevisaoPessoasInputs(item ? item.pessoas : ['']);
+    // Planilha automática (ligada a uma sessão de "Revisão com marcação")
+    // já tem a lista de quem corrigiu preenchida sozinha (`revisores`,
+    // mostrada na tabela, agrupada por setor) -- esse campo de "pessoas"
+    // aqui vira opcional, só pra quem quiser anotar alguém A MAIS à mão
+    // (não precisa digitar ninguém só pra poder salvar/anexar o arquivo
+    // revisado).
+    $('#catalogoRevisaoPessoasLabel').textContent = editingCatalogoRevisaoAuto
+      ? 'Outras pessoas (opcional -- quem corrigiu pelo PDF já aparece sozinho na lista)'
+      : 'Pessoas que revisaram';
     $('#catalogoRevisaoFormError').hidden = true;
     // Upload do arquivo só depois de a planilha existir (precisa do id na
     // URL) -- mesmo padrão já usado em Comunicados/Lançamentos de Produtos.
@@ -11880,7 +11925,10 @@
     const pessoas = Array.from($('#catalogoRevisaoPessoasList').querySelectorAll('.catalogo-revisao-pessoa-input'))
       .map((i) => i.value.trim()).filter(Boolean);
     const payload = { pessoas, data: $('#catalogoRevisaoFormData').value || null };
-    if (pessoas.length === 0) {
+    // Planilha automática não exige pessoa manual nenhuma (ver
+    // openCatalogoRevisaoForm acima) -- só a criada à mão continua
+    // exigindo pelo menos 1, do jeito que sempre funcionou.
+    if (pessoas.length === 0 && !editingCatalogoRevisaoAuto) {
       $('#catalogoRevisaoFormError').textContent = 'Informe pelo menos 1 pessoa.';
       $('#catalogoRevisaoFormError').hidden = false;
       return;
@@ -12068,6 +12116,11 @@
       });
       $('#catalogRevisaoSessaoFormWrap').hidden = true;
       await loadCatalogRevisaoSessoes();
+      // A sessão nova já vem com uma "planilha de revisão" automática
+      // (ver criarPlanilhaRevisaoAutomatica no backend) -- recarrega essa
+      // tabela também pra ela aparecer na hora, sem precisar recarregar a
+      // página.
+      await loadCatalogoRevisoes();
     } catch (e) {
       $('#catalogRevisaoSessaoFormError').textContent = e.message;
       $('#catalogRevisaoSessaoFormError').hidden = false;

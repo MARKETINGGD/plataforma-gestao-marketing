@@ -1029,4 +1029,281 @@ router.delete('/catalogo-revisoes/:id/file', requireAuth, requireProdutosEdit, (
   res.json({ item: db.get('produtosCatalogoRevisoes').find({ id: req.params.id }).value() });
 });
 
+
+// ---------- Catálogo → Revisão Catálogo COM MARCAÇÃO (158ª rodada) ----------
+// Pedido da Raquel: "preciso que [a Revisão Catálogo] tenha de alguma
+// forma como subir o arquivo do catálogo a ser revisado e que esse link
+// possa ser enviado para quem precisa corrigir... as pessoas devem
+// conseguir marcar no local onde querem a correção e escrever, riscar,
+// desenhar... e essas correções devem aparecer em tempo real. Depois que
+// a correção estiver ali, o coordenador ou o designer GhelPlus ou
+// designer De Bacco poderá marcar a correção como feita. Mas a correção
+// não irá sumir, ficará apenas marcada como feita."
+//
+// Feature NOVA, ao lado do log simples que já existia (acima, coleção
+// `produtosCatalogoRevisoes`) -- essa aqui é uma "sessão de revisão": 1
+// PDF enviado + várias "anotações" (marcações) em cima das páginas dele,
+// com autor/horário carimbados em cada uma.
+//
+// Link externo: reaproveita o sistema genérico de utils/shareLinks.js
+// (resource 'catalogRevisao', scopeKey = id da sessão, sempre modo
+// 'edicao' -- não faria sentido mandar um link só-leitura pra quem vai
+// corrigir). Quem abre o link não tem login na Papoi, então -- mesmo
+// padrão já usado no link externo de Brindes (`routes/brindes.js`,
+// `PUT /public/:token/catalog/:id`) -- precisa digitar o PRÓPRIO NOME
+// antes de marcar qualquer correção; fica gravado como autor dessa
+// anotação específica (nunca um usuário autenticado, `autorUserId: null`).
+//
+// "Tempo real": sem websocket na Papoi hoje -- mesmo padrão já usado no
+// Chat (polling a cada poucos segundos, ver pollChatMessages no
+// front-end). O front-end relê a sessão (GET .../:id ou
+// GET .../public/:token) a cada ~5s enquanto a tela de marcação estiver
+// aberta.
+//
+// "Marcar como feita" NUNCA apaga a anotação -- só marca `resolvido` +
+// quem/quando resolveu. Só quem tem cargo Coordenador(a) ou Designer (ou
+// é Administrador da plataforma) pode fazer isso -- ver
+// `canResolveCatalogRevisao` abaixo.
+function canResolveCatalogRevisao(req) {
+  const user = db.get('users').find({ id: req.user.id }).value();
+  if (!user) return false;
+  return !!(user.isSuperAdmin || user.cargo === 'coordenador' || user.cargo === 'designer');
+}
+function requireCatalogRevisaoResolver(req, res, next) {
+  if (!canResolveCatalogRevisao(req)) return res.status(403).json({ error: 'Só um Coordenador(a), um Designer ou um administrador da plataforma pode marcar uma correção como feita.' });
+  next();
+}
+
+function serializeCatalogRevisaoSessao(s) {
+  if (!s) return null;
+  return {
+    id: s.id,
+    brand: s.brand,
+    titulo: s.titulo || '',
+    arquivo: s.arquivo || null,
+    createdAt: s.createdAt,
+    createdByName: s.createdByName,
+    updatedAt: s.updatedAt
+  };
+}
+
+router.get('/catalogo-revisao-sessoes', requireAuth, (req, res) => {
+  const brand = validBrand(req.query.brand);
+  const items = db.get('catalogRevisaoSessoes').filter({ brand }).value()
+    .slice()
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    .map(serializeCatalogRevisaoSessao);
+  res.json({ items });
+});
+
+router.post('/catalogo-revisao-sessoes', requireAuth, requireProdutosEdit, (req, res) => {
+  const b = req.body || {};
+  const brand = validBrand(b.brand);
+  const session = {
+    id: nanoid(),
+    brand,
+    titulo: str(b.titulo),
+    arquivo: null,
+    createdAt: new Date().toISOString(),
+    createdBy: req.user.id,
+    createdByName: req.user.name,
+    updatedAt: new Date().toISOString()
+  };
+  db.get('catalogRevisaoSessoes').push(session).write();
+  logAudit({ user: req.user, entityType: 'catalogoRevisaoSessao', entityId: session.id, entityLabel: session.titulo || brand, action: 'create' });
+  res.json({ session: serializeCatalogRevisaoSessao(session) });
+});
+
+router.delete('/catalogo-revisao-sessoes/:id', requireAuth, requireProdutosEdit, (req, res) => {
+  const target = db.get('catalogRevisaoSessoes').find({ id: req.params.id }).value();
+  if (!target) return res.status(404).json({ error: 'Sessão de revisão não encontrada.' });
+  db.get('catalogRevisaoSessoes').remove({ id: req.params.id }).write();
+  db.get('catalogRevisaoAnotacoes').remove({ sessaoId: req.params.id }).write();
+  shareLinks.revokeLink('catalogRevisao', req.params.id);
+  const dir = path.join(__dirname, '..', 'data', 'uploads', 'catalog-revisao-sessoes', req.params.id);
+  if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+  logAudit({ user: req.user, entityType: 'catalogoRevisaoSessao', entityId: target.id, entityLabel: target.titulo || target.brand, action: 'delete' });
+  res.json({ ok: true });
+});
+
+const catalogRevisaoUploadsRoot = path.join(__dirname, '..', 'data', 'uploads', 'catalog-revisao-sessoes');
+const catalogRevisaoStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const dir = path.join(catalogRevisaoUploadsRoot, req.params.id);
+    fs.mkdirSync(dir, { recursive: true });
+    cb(null, dir);
+  },
+  // Nome fixo (não timestamp) -- só existe 1 arquivo por sessão, upload
+  // novo sempre substitui o anterior (mesmo espírito das outras telas de
+  // Produtos), e um nome fixo evita acumular lixo de versões antigas.
+  filename: (req, file, cb) => cb(null, 'catalogo.pdf')
+});
+// Só PDF (diferente de documentoOuImagemFileFilter, usado no log simples
+// acima) -- a tela de marcação é construída em cima do PDF.js, que só
+// sabe renderizar PDF.
+function pdfFileFilter(req, file, cb) {
+  if (file.mimetype === 'application/pdf') return cb(null, true);
+  cb(new Error('Envie um arquivo PDF -- esta tela só aceita PDF (é o que a marcação consegue abrir).'));
+}
+const uploadCatalogRevisaoArquivo = multer({ storage: catalogRevisaoStorage, limits: { fileSize: 1024 * 1024 * 1024 }, fileFilter: pdfFileFilter }); // 1GB
+
+router.post('/catalogo-revisao-sessoes/:id/arquivo', requireAuth, requireProdutosEdit, uploadCatalogRevisaoArquivo.single('file'), (req, res) => {
+  const existing = db.get('catalogRevisaoSessoes').find({ id: req.params.id }).value();
+  if (!existing) return res.status(404).json({ error: 'Sessão de revisão não encontrada.' });
+  if (!req.file) return res.status(400).json({ error: 'Selecione um arquivo PDF.' });
+  // `pageCount` vem do NAVEGADOR (contado pelo PDF.js no momento do
+  // upload) -- o backend não tem como abrir um PDF sozinho, só confia no
+  // número que o front-end mandou junto.
+  const pageCount = Math.max(1, Number(req.body.pageCount) || 1);
+  const arquivo = {
+    name: req.file.originalname,
+    url: `/uploads/catalog-revisao-sessoes/${req.params.id}/${req.file.filename}?v=${Date.now()}`,
+    size: req.file.size,
+    pageCount,
+    uploadedAt: new Date().toISOString(),
+    uploadedBy: req.user.id,
+    uploadedByName: req.user.name
+  };
+  db.get('catalogRevisaoSessoes').find({ id: req.params.id }).assign({ arquivo, updatedAt: new Date().toISOString() }).write();
+  logAudit({ user: req.user, entityType: 'catalogoRevisaoSessao', entityId: existing.id, entityLabel: existing.titulo || existing.brand, action: 'file_upload', details: `Arquivo enviado: ${arquivo.name} (${pageCount} página(s))` });
+  res.json({ session: serializeCatalogRevisaoSessao(db.get('catalogRevisaoSessoes').find({ id: req.params.id }).value()) });
+});
+
+// Gera (ou devolve, se já existir) o link externo de edição dessa sessão
+// -- sempre modo 'edicao' (não existe modo leitura aqui, ver comentário
+// grande acima).
+router.post('/catalogo-revisao-sessoes/:id/link', requireAuth, requireProdutosEdit, (req, res) => {
+  const existing = db.get('catalogRevisaoSessoes').find({ id: req.params.id }).value();
+  if (!existing) return res.status(404).json({ error: 'Sessão de revisão não encontrada.' });
+  const token = shareLinks.generateLink('catalogRevisao', req.params.id, req, 'edicao');
+  res.json({ token });
+});
+
+function serializeCatalogRevisaoAnotacao(a) {
+  return {
+    id: a.id,
+    sessaoId: a.sessaoId,
+    page: a.page,
+    tipo: a.tipo,
+    pontos: a.pontos || null,
+    texto: a.texto || null,
+    x: a.x === undefined ? null : a.x,
+    y: a.y === undefined ? null : a.y,
+    cor: a.cor,
+    espessura: a.espessura || null,
+    autorNome: a.autorNome,
+    createdAt: a.createdAt,
+    resolvido: !!a.resolvido,
+    resolvidoEm: a.resolvidoEm || null,
+    resolvidoPorNome: a.resolvidoPorNome || null
+  };
+}
+
+function validAnotacaoBody(b, existingSession) {
+  const tipo = ['desenho', 'texto', 'risco'].includes(b.tipo) ? b.tipo : null;
+  if (!tipo) return { error: 'Tipo de marcação inválido.' };
+  const page = Number(b.page);
+  if (!Number.isInteger(page) || page < 1 || page > (existingSession.arquivo ? existingSession.arquivo.pageCount : 1)) {
+    return { error: 'Página inválida.' };
+  }
+  const cor = /^#[0-9a-fA-F]{6}$/.test(b.cor) ? b.cor : '#e53935';
+  const out = { tipo, page, cor };
+  if (tipo === 'texto') {
+    const texto = str(b.texto);
+    if (!texto) return { error: 'Escreva o texto da marcação.' };
+    const x = Number(b.x), y = Number(b.y);
+    if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return { error: 'Posição inválida.' };
+    out.texto = texto;
+    out.x = x;
+    out.y = y;
+  } else {
+    if (!Array.isArray(b.pontos) || b.pontos.length < 2) return { error: 'Marcação de desenho/risco precisa de pelo menos 2 pontos.' };
+    const pontos = b.pontos.map((p) => ({ x: Number(p.x), y: Number(p.y) })).filter((p) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1);
+    if (pontos.length < 2) return { error: 'Pontos de marcação inválidos.' };
+    out.pontos = pontos;
+    out.espessura = Math.min(20, Math.max(1, Number(b.espessura) || 3));
+  }
+  return { out };
+}
+
+// Lê a sessão + todas as anotações juntas -- usado tanto na carga inicial
+// quanto no polling de "tempo real" de quem já está com a tela aberta
+// (ver comentário grande acima).
+router.get('/catalogo-revisao-sessoes/:id', requireAuth, (req, res) => {
+  const session = db.get('catalogRevisaoSessoes').find({ id: req.params.id }).value();
+  if (!session) return res.status(404).json({ error: 'Sessão de revisão não encontrada.' });
+  const anotacoes = db.get('catalogRevisaoAnotacoes').filter({ sessaoId: req.params.id }).value().map(serializeCatalogRevisaoAnotacao);
+  res.json({ session: serializeCatalogRevisaoSessao(session), anotacoes, podeResolver: canResolveCatalogRevisao(req) });
+});
+
+router.post('/catalogo-revisao-sessoes/:id/anotacoes', requireAuth, (req, res) => {
+  const session = db.get('catalogRevisaoSessoes').find({ id: req.params.id }).value();
+  if (!session) return res.status(404).json({ error: 'Sessão de revisão não encontrada.' });
+  const { out, error } = validAnotacaoBody(req.body || {}, session);
+  if (error) return res.status(400).json({ error });
+  const anotacao = Object.assign({
+    id: nanoid(),
+    sessaoId: req.params.id,
+    autorNome: req.user.name,
+    autorUserId: req.user.id,
+    createdAt: new Date().toISOString(),
+    resolvido: false,
+    resolvidoEm: null,
+    resolvidoPorNome: null,
+    resolvidoPorUserId: null
+  }, out);
+  db.get('catalogRevisaoAnotacoes').push(anotacao).write();
+  res.json({ anotacao: serializeCatalogRevisaoAnotacao(anotacao) });
+});
+
+router.put('/catalogo-revisao-sessoes/:id/anotacoes/:anotacaoId/resolver', requireAuth, requireCatalogRevisaoResolver, (req, res) => {
+  const anotacao = db.get('catalogRevisaoAnotacoes').find({ id: req.params.anotacaoId, sessaoId: req.params.id }).value();
+  if (!anotacao) return res.status(404).json({ error: 'Marcação não encontrada.' });
+  const resolvido = req.body && req.body.resolvido !== undefined ? !!req.body.resolvido : true;
+  const updates = resolvido
+    ? { resolvido: true, resolvidoEm: new Date().toISOString(), resolvidoPorNome: req.user.name, resolvidoPorUserId: req.user.id }
+    : { resolvido: false, resolvidoEm: null, resolvidoPorNome: null, resolvidoPorUserId: null };
+  db.get('catalogRevisaoAnotacoes').find({ id: req.params.anotacaoId }).assign(updates).write();
+  logAudit({ user: req.user, entityType: 'catalogoRevisaoAnotacao', entityId: anotacao.id, entityLabel: `página ${anotacao.page}`, action: resolvido ? 'resolver' : 'reabrir' });
+  res.json({ anotacao: serializeCatalogRevisaoAnotacao(db.get('catalogRevisaoAnotacoes').find({ id: req.params.anotacaoId }).value()) });
+});
+
+// ---- Acesso público (link externo, sem login, ver utils/shareLinks.js) ----
+
+router.get('/catalogo-revisao-sessoes/public/:token', (req, res) => {
+  const link = shareLinks.findByToken(req.params.token);
+  if (!link || link.resource !== 'catalogRevisao') return res.status(404).json({ error: 'Link inválido ou desativado.' });
+  const session = db.get('catalogRevisaoSessoes').find({ id: link.scopeKey }).value();
+  if (!session) return res.status(404).json({ error: 'Link inválido ou desativado.' });
+  const anotacoes = db.get('catalogRevisaoAnotacoes').filter({ sessaoId: session.id }).value().map(serializeCatalogRevisaoAnotacao);
+  res.json({ session: serializeCatalogRevisaoSessao(session), mode: link.mode || 'edicao', anotacoes });
+});
+
+router.post('/catalogo-revisao-sessoes/public/:token/anotacoes', (req, res) => {
+  const link = shareLinks.findByToken(req.params.token);
+  if (!link || link.resource !== 'catalogRevisao') return res.status(404).json({ error: 'Link inválido ou desativado.' });
+  if (link.mode !== 'edicao') return res.status(403).json({ error: 'Este link não permite marcar correções.' });
+  const session = db.get('catalogRevisaoSessoes').find({ id: link.scopeKey }).value();
+  if (!session) return res.status(404).json({ error: 'Link inválido ou desativado.' });
+  const b = req.body || {};
+  const nomeTrim = str(b.nome);
+  if (!nomeTrim) return res.status(400).json({ error: 'Informe seu nome antes de marcar -- fica registrado quem corrigiu.' });
+  const { out, error } = validAnotacaoBody(b, session);
+  if (error) return res.status(400).json({ error });
+  const anotacao = Object.assign({
+    id: nanoid(),
+    sessaoId: session.id,
+    autorNome: `${nomeTrim} (via link externo)`,
+    autorUserId: null,
+    createdAt: new Date().toISOString(),
+    resolvido: false,
+    resolvidoEm: null,
+    resolvidoPorNome: null,
+    resolvidoPorUserId: null
+  }, out);
+  db.get('catalogRevisaoAnotacoes').push(anotacao).write();
+  logAudit({ user: { id: null, name: `${nomeTrim} (via link externo)` }, entityType: 'catalogoRevisaoAnotacao', entityId: anotacao.id, entityLabel: `página ${anotacao.page}`, action: 'create', details: 'Marcação criada por visitante via link externo.' });
+  res.json({ anotacao: serializeCatalogRevisaoAnotacao(anotacao) });
+});
+
 module.exports = router;

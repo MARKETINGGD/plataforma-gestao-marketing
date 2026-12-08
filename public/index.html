@@ -135,6 +135,26 @@
   <p id="sharePublicError" class="error" hidden>Link inválido ou desativado.</p>
 </div>
 
+<!-- Revisão de Catálogo com Marcação (158ª rodada) -- página pública do
+     link externo (modo 'edicao' sempre, ver utils/shareLinks.js): a
+     pessoa que abre o link não tem login na Papoi, então antes de
+     marcar qualquer correção ela precisa digitar o próprio nome (fica
+     registrado em cada marcação, mesmo padrão já usado no link externo
+     de Brindes). O visualizador em si (PDF + marcação) é montado em JS
+     dentro de #catalogRevisaoPublicViewerRoot (ver renderCatalogRevisaoViewer
+     em app.js), reaproveitado também na tela autenticada. -->
+<div id="screen-catalog-revisao-public" class="screen" hidden style="height:100vh;display:flex;flex-direction:column;">
+  <div id="catalogRevisaoPublicGateWrap" class="catalog-revisao-public-gate">
+    <img src="/img/papoi-logo.png" alt="Papoi" style="width:90px;height:auto;margin-bottom:10px;">
+    <h2 id="catalogRevisaoPublicTitle">Revisão de catálogo</h2>
+    <p class="muted">Pra marcar uma correção, digite seu nome -- fica registrado junto com cada marcação.</p>
+    <input id="catalogRevisaoPublicNomeInput" type="text" placeholder="Seu nome">
+    <div id="catalogRevisaoPublicError" class="error" hidden></div>
+    <button id="catalogRevisaoPublicEntrarBtn" class="btn-primary">Entrar</button>
+  </div>
+  <div id="catalogRevisaoPublicViewerRoot" style="flex:1 1 auto;min-height:0;" hidden></div>
+</div>
+
 <div id="screen-setup" class="screen center" hidden>
   <div class="auth-card">
     <h1>Seja bem-vindo(a) ao Papoi</h1>
@@ -3403,6 +3423,48 @@
           <tbody id="catalogoRevisaoBody"></tbody>
         </table>
         <p class="muted" id="catalogoRevisaoEmpty" hidden>Nenhuma planilha de revisão cadastrada ainda.</p>
+
+        <!-- 158ª rodada, pedido da Raquel: "preciso que [a Revisão
+             Catálogo] tenha de alguma forma como subir o arquivo do
+             catálogo a ser revisado e que esse link possa ser enviado
+             para quem precisa corrigir... as pessoas devem conseguir
+             marcar no local onde querem a correção e escrever, riscar,
+             desenhar... e essas correções devem aparecer em tempo real".
+             Recurso NOVO, separado da planilha simples acima -- 1 sessão
+             = 1 PDF enviado pra revisão com marcação ao vivo (ver
+             routes/produtos.js, catalogRevisaoSessoes/catalogRevisaoAnotacoes,
+             e renderCatalogRevisaoViewer em app.js). -->
+        <div style="margin-top:32px;border-top:1px solid var(--border);padding-top:20px;">
+          <div class="view-toolbar">
+            <h3 style="margin:0;">Revisão com marcação (PDF)</h3>
+            <div class="view-toolbar-actions">
+              <button class="btn-primary" id="catalogRevisaoSessaoNewBtn">+ Nova sessão de revisão</button>
+            </div>
+          </div>
+          <p class="muted">Suba o PDF do catálogo, copie o link e envie pra quem precisa corrigir -- a pessoa marca direto em cima do PDF (desenho, texto, risco), sem precisar de login. As marcações aparecem em tempo real (a tela atualiza sozinha) e o coordenador ou designer marca cada uma como feita quando corrigir (ela continua ali, só fica marcada).</p>
+          <div class="tabs">
+            <button class="tab-btn active" data-catalog-revisao-brand="debacco">De Bacco</button>
+            <button class="tab-btn" data-catalog-revisao-brand="ghelplus">GhelPlus</button>
+          </div>
+
+          <div id="catalogRevisaoSessaoFormWrap" class="form-card" hidden>
+            <h3>Nova sessão de revisão</h3>
+            <div class="form-row">
+              <div style="flex:1 1 100%;"><label>Título (opcional)</label><input id="catalogRevisaoSessaoTitulo" type="text" placeholder="Ex: Catálogo De Bacco 2027"></div>
+            </div>
+            <div id="catalogRevisaoSessaoFormError" class="error" hidden></div>
+            <div class="form-actions">
+              <button id="catalogRevisaoSessaoSave" class="btn-primary">Criar</button>
+              <button id="catalogRevisaoSessaoCancel" class="btn-secondary">Cancelar</button>
+            </div>
+          </div>
+
+          <table class="data-table">
+            <thead><tr><th>Título</th><th>Arquivo</th><th>Páginas</th><th>Criado em</th><th></th></tr></thead>
+            <tbody id="catalogRevisaoSessoesBody"></tbody>
+          </table>
+          <p class="muted" id="catalogRevisaoSessoesEmpty" hidden>Nenhuma sessão de revisão com marcação ainda.</p>
+        </div>
       </section>
 
       <!-- Produtos fora de linha (96ª rodada), começando com a aba
@@ -4598,6 +4660,20 @@
       <div id="demandaStatList"></div>
       <p id="demandaStatEmpty" class="muted" hidden>Nenhuma demanda nessa categoria.</p>
     </div>
+  </div>
+</div>
+
+<!-- 158ª rodada, pedido da Raquel (Revisão de Catálogo com Marcação):
+     visualizador de PDF + camada de marcação, usado pelo usuário
+     autenticado (Coordenador(a)/Designer/qualquer logado) ao clicar
+     "Abrir" numa sessão. O conteúdo de dentro (.catalog-revisao-viewer)
+     é o MESMO componente usado na página pública (ver
+     renderCatalogRevisaoViewer em app.js) -- só muda o container em
+     volta (aqui é este modal quase cheio de tela; lá é a tela pública
+     inteira). -->
+<div id="catalogRevisaoViewerOverlay" class="modal-overlay catalog-revisao-viewer-overlay" hidden>
+  <div class="modal catalog-revisao-viewer-modal">
+    <div id="catalogRevisaoViewerRoot" style="flex:1 1 auto;min-height:0;display:flex;flex-direction:column;"></div>
   </div>
 </div>
 

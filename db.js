@@ -317,6 +317,31 @@ db.defaults({
   // adicionar várias), 1 data e 1 arquivo revisado anexado (upload novo
   // substitui o anterior).
   produtosCatalogoRevisoes: [],
+  // 158ª rodada, pedido da Raquel: "preciso que [a Revisão Catálogo]
+  // tenha de alguma forma como subir o arquivo do catálogo a ser
+  // revisado e que esse link possa ser enviado pra quem precisa
+  // corrigir... as pessoas devem conseguir marcar no local onde querem
+  // a correção e escrever, riscar, desenhar... e essas correções devem
+  // aparecer em tempo real". Feature NOVA, separada do log simples
+  // acima (`produtosCatalogoRevisoes` continua existindo do jeito que
+  // está) -- essa aqui é uma sessão de revisão COM MARCAÇÃO em cima de
+  // um PDF, pensada pra poder ser aberta por quem não tem login na
+  // Papoi (via link externo gerado em cima do sistema genérico de
+  // utils/shareLinks.js, resource 'catalogRevisao', scopeKey = id da
+  // sessão).
+  //
+  // Cada sessão = 1 PDF enviado pra revisão (campo `pageCount` descoberto
+  // no NAVEGADOR, com PDF.js, no momento do upload -- não tem lib de PDF
+  // no backend, só guarda o número que o navegador mandou).
+  catalogRevisaoSessoes: [],
+  // Cada "marcação" (anotação) de uma sessão: 1 por desenho livre, 1 por
+  // texto, 1 por risco/tachado -- sempre presa a 1 página específica
+  // (`page`, 1-indexed) e com coordenadas NORMALIZADAS (0 a 1, relativas
+  // à largura/altura da página) pra funcionar em qualquer zoom/tamanho de
+  // tela. "Marcar como feita" (`resolvido`) nunca apaga o registro -- só
+  // marca, junto com quem resolveu e quando (pedido explícito da Raquel:
+  // "a correção não irá sumir, ficará apenas marcada como feita").
+  catalogRevisaoAnotacoes: [],
   // 100ª rodada, pedido da Raquel (mega-pedido: Pagamentos + Fornecedores +
   // Brindes/Compras) -- ver claude/PLATAFORMA-UNIFICADA-HANDOFF.md.
   //

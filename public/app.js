@@ -1297,7 +1297,7 @@
   }
 
   function showScreen(name) {
-    ['loading', 'setup', 'login', 'app', 'influencer-public', 'influencer-group-public', 'share-public'].forEach((s) => {
+    ['loading', 'setup', 'login', 'app', 'influencer-public', 'influencer-group-public', 'share-public', 'catalog-revisao-public'].forEach((s) => {
       $('#screen-' + s).hidden = s !== name;
     });
   }
@@ -1493,7 +1493,7 @@
   // endpoint público daquele recurso específico (cada um serializa do seu
   // jeito). A tabela é montada na hora, já que cada recurso tem colunas
   // diferentes.
-  const SHARE_RESOURCE_API_PATH = { budget: 'budget', feiras: 'feiras', brindes: 'brindes', brindesSaidas: 'brindes/log', campanhaCooperada: 'campanha-cooperada', expositoresEstoque: 'expositores/estoque', expositoresTotalMensal: 'expositores/lancamentos-mensais/total-mensal', concorrencia: 'produtos/concorrencia', concorrenciaItem: 'produtos/concorrencia-item', ausencias: 'ausencias', trafegoPago: 'trafego-pago', acoesSazonais: 'acoes-sazonais', lancamentos: 'produtos/lancamentos' };
+  const SHARE_RESOURCE_API_PATH = { budget: 'budget', feiras: 'feiras', brindes: 'brindes', brindesSaidas: 'brindes/log', campanhaCooperada: 'campanha-cooperada', expositoresEstoque: 'expositores/estoque', expositoresTotalMensal: 'expositores/lancamentos-mensais/total-mensal', concorrencia: 'produtos/concorrencia', concorrenciaItem: 'produtos/concorrencia-item', ausencias: 'ausencias', trafegoPago: 'trafego-pago', acoesSazonais: 'acoes-sazonais', lancamentos: 'produtos/lancamentos', catalogRevisao: 'produtos/catalogo-revisao-sessoes' };
   function publicTableHtml(headers, rows) {
     return `<table class="data-table"><thead><tr>${headers.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${
       rows.map((r) => `<tr>${r.map((c) => `<td>${c === null || c === undefined ? '' : c}</td>`).join('')}</tr>`).join('')
@@ -1952,6 +1952,15 @@
       }
       if (resolveBody.resource === 'acoesSazonais') {
         await startAcoesSazonaisPublicMode(dataBody);
+        return;
+      }
+      // 158ª rodada: Revisão de Catálogo com Marcação não usa nem a
+      // tabelinha genérica nem o "modo visitante" da barra lateral (não é
+      // um hub de navegação, é 1 tela só, cheia, com o visualizador de
+      // PDF+marcação) -- tela própria, com o portão de nome na frente
+      // (ver startCatalogRevisaoPublicMode).
+      if (resolveBody.resource === 'catalogRevisao') {
+        startCatalogRevisaoPublicMode(dataBody, shareToken);
         return;
       }
       renderSharePublicContent(resolveBody.resource, resolveBody.resourceLabel, dataBody, shareToken);
@@ -2481,7 +2490,7 @@
         if (b.dataset.view === 'produtos-catalogo') loadProdutosCatalogo();
         // 96ª rodada
         if (b.dataset.view === 'produtos-fora-linha') loadComunicados();
-        if (b.dataset.view === 'produtos-revisao-catalogo') loadCatalogoRevisoes();
+        if (b.dataset.view === 'produtos-revisao-catalogo') { loadCatalogoRevisoes(); loadCatalogRevisaoSessoes(); }
         if (b.dataset.view === 'expositores-estoque') loadExpositoresEstoque();
         if (b.dataset.view === 'expositores-catalogo') loadExpositoresCatalogo();
         // 77ª rodada
@@ -11901,6 +11910,602 @@
     } catch (e) {
       alert(e.message);
     }
+  }
+
+  // ---------- Revisão de Catálogo com Marcação (158ª rodada) ----------
+  // Pedido da Raquel: "preciso que [a Revisão Catálogo] tenha de alguma
+  // forma como subir o arquivo do catálogo a ser revisado e que esse link
+  // possa ser enviado para quem precisa corrigir. Nessa correção deverá
+  // ficar registrado o nome de quem corrigiu, horário e as correções, no
+  // caso as pessoas devem conseguir marcar no local onde querem a
+  // correção e escrever, riscar, desenhar, enfim. E essas correções devem
+  // aparecer em tempo real. Depois que a correção estiver ali, p
+  // coordenador ou o designer GhelPlus ou designer de bacco, poderá
+  // marcar a correção como feita. Mas a correção n irá sumir, ficara
+  // apenas marcada como feita."
+  //
+  // Recurso NOVO, ao lado da planilha simples de Revisão Catálogo que já
+  // existia (96ª rodada) -- 1 "sessão" = 1 PDF enviado pra revisão, com
+  // marcação (desenho/texto/risco) em cima das páginas, feita por quem
+  // tem login OU por quem abre o link externo (sem login, digitando só o
+  // nome -- mesmo padrão já usado no link de correção do Catálogo de
+  // Brindes). Back-end em routes/produtos.js (catalogRevisaoSessoes /
+  // catalogRevisaoAnotacoes); PDF.js vendorizado em /vendor/pdfjs.
+  //
+  // "Tempo real": sem websocket na Papoi (mesmo limite de sempre) --
+  // polling a cada 5s enquanto a tela do visualizador estiver aberta,
+  // igual ao Chat.
+  let catalogRevisaoBrand = 'debacco';
+  let catalogRevisaoSessoes = [];
+  let catalogRevisaoPdfJsPromise = null;
+  function ensureCatalogRevisaoPdfJsLoaded() {
+    if (window.pdfjsLib) return Promise.resolve();
+    if (catalogRevisaoPdfJsPromise) return catalogRevisaoPdfJsPromise;
+    catalogRevisaoPdfJsPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = '/vendor/pdfjs/pdf.min.js';
+      script.onload = () => {
+        try {
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.js';
+          resolve();
+        } catch (e) { reject(e); }
+      };
+      script.onerror = () => { catalogRevisaoPdfJsPromise = null; reject(new Error('load-failed')); };
+      document.head.appendChild(script);
+    });
+    return catalogRevisaoPdfJsPromise;
+  }
+  // Pequeno helper de fetch cru pras rotas PÚBLICAS (sem login) -- mesmo
+  // padrão já usado no link externo de Brindes (não usa o api(), que é
+  // pensado pra quem está logado).
+  async function catalogRevisaoPublicFetch(path, opts) {
+    const res = await fetch(path, opts);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || 'Não foi possível completar a ação.');
+    return body;
+  }
+
+  function catalogRevisaoFmtQuando(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  async function loadCatalogRevisaoSessoes() {
+    try {
+      const data = await api('/api/produtos/catalogo-revisao-sessoes?brand=' + encodeURIComponent(catalogRevisaoBrand));
+      catalogRevisaoSessoes = data.items || [];
+      renderCatalogRevisaoSessoes();
+    } catch (e) { alert(e.message); }
+  }
+  function renderCatalogRevisaoSessoes() {
+    $all('[data-catalog-revisao-brand]').forEach((b) => b.classList.toggle('active', b.dataset.catalogRevisaoBrand === catalogRevisaoBrand));
+    const body = $('#catalogRevisaoSessoesBody');
+    body.innerHTML = '';
+    $('#catalogRevisaoSessoesEmpty').hidden = catalogRevisaoSessoes.length > 0;
+    catalogRevisaoSessoes.forEach((s) => {
+      const tr = document.createElement('tr');
+      const arquivoTd = document.createElement('td');
+      if (s.arquivo) {
+        arquivoTd.innerHTML = `<a href="${s.arquivo.url}" target="_blank" rel="noopener">${escapeHtml(s.arquivo.name)}</a>`;
+      } else {
+        arquivoTd.textContent = 'Nenhum arquivo enviado ainda.';
+      }
+      tr.innerHTML = `
+        <td>${escapeHtml(s.titulo || '(sem título)')}</td>
+        <td></td>
+        <td>${s.arquivo ? s.arquivo.pageCount : '—'}</td>
+        <td>${s.createdAt ? catalogRevisaoFmtQuando(s.createdAt) : '—'}</td>
+        <td></td>
+      `;
+      tr.children[1].replaceWith(arquivoTd);
+      const actionsTd = tr.querySelector('td:last-child');
+      if (!s.arquivo) {
+        const fileInput = document.createElement('input');
+        fileInput.type = 'file';
+        fileInput.accept = 'application/pdf';
+        fileInput.style.display = 'none';
+        const upBtn = document.createElement('button');
+        upBtn.className = 'btn-secondary';
+        upBtn.textContent = 'Enviar PDF';
+        upBtn.onclick = () => fileInput.click();
+        fileInput.onchange = () => catalogRevisaoUploadArquivo(s.id, fileInput.files[0]);
+        actionsTd.appendChild(upBtn);
+        actionsTd.appendChild(fileInput);
+      } else {
+        const openBtn = document.createElement('button');
+        openBtn.className = 'btn-primary';
+        openBtn.textContent = 'Abrir';
+        openBtn.onclick = () => openCatalogRevisaoViewerAutenticado(s.id);
+        const linkBtn = document.createElement('button');
+        linkBtn.className = 'btn-secondary';
+        linkBtn.textContent = 'Copiar link';
+        linkBtn.onclick = () => catalogRevisaoCopiarLink(s.id);
+        actionsTd.appendChild(openBtn);
+        actionsTd.appendChild(linkBtn);
+      }
+      const delBtn = document.createElement('button');
+      delBtn.className = 'btn-link danger';
+      delBtn.textContent = 'Excluir';
+      delBtn.onclick = () => deleteCatalogRevisaoSessao(s.id);
+      actionsTd.appendChild(delBtn);
+      body.appendChild(tr);
+    });
+  }
+  $all('[data-catalog-revisao-brand]').forEach((b) => {
+    b.onclick = () => { catalogRevisaoBrand = b.dataset.catalogRevisaoBrand; loadCatalogRevisaoSessoes(); };
+  });
+  $('#catalogRevisaoSessaoNewBtn').onclick = () => {
+    $('#catalogRevisaoSessaoTitulo').value = '';
+    $('#catalogRevisaoSessaoFormError').hidden = true;
+    $('#catalogRevisaoSessaoFormWrap').hidden = false;
+  };
+  $('#catalogRevisaoSessaoCancel').onclick = () => { $('#catalogRevisaoSessaoFormWrap').hidden = true; };
+  $('#catalogRevisaoSessaoSave').onclick = async () => {
+    try {
+      await api('/api/produtos/catalogo-revisao-sessoes', {
+        method: 'POST',
+        body: JSON.stringify({ brand: catalogRevisaoBrand, titulo: $('#catalogRevisaoSessaoTitulo').value })
+      });
+      $('#catalogRevisaoSessaoFormWrap').hidden = true;
+      await loadCatalogRevisaoSessoes();
+    } catch (e) {
+      $('#catalogRevisaoSessaoFormError').textContent = e.message;
+      $('#catalogRevisaoSessaoFormError').hidden = false;
+    }
+  };
+  async function deleteCatalogRevisaoSessao(id) {
+    if (!confirm('Excluir esta sessão de revisão? O arquivo, o link externo e todas as marcações se perdem.')) return;
+    try {
+      await api('/api/produtos/catalogo-revisao-sessoes/' + id, { method: 'DELETE' });
+      await loadCatalogRevisaoSessoes();
+    } catch (e) { alert(e.message); }
+  }
+  async function catalogRevisaoUploadArquivo(sessaoId, file) {
+    if (!file) return;
+    if (file.type !== 'application/pdf') { alert('Envie um arquivo PDF -- esta tela só aceita PDF.'); return; }
+    try {
+      await ensureCatalogRevisaoPdfJsLoaded();
+      const buf = await file.arrayBuffer();
+      // Conta as páginas no NAVEGADOR mesmo (o back-end não abre PDF) --
+      // usa uma cópia do buffer pro PDF.js (ele "consome"/destaca o
+      // ArrayBuffer original quando usado em getDocument({data})).
+      const doc = await window.pdfjsLib.getDocument({ data: buf.slice(0) }).promise;
+      const pageCount = doc.numPages;
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('pageCount', String(pageCount));
+      await api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/arquivo`, { method: 'POST', body: fd });
+      await loadCatalogRevisaoSessoes();
+    } catch (e) {
+      alert('Não consegui ler esse PDF (' + (e.message || 'arquivo inválido') + '). Tente outro arquivo.');
+    }
+  }
+  async function catalogRevisaoCopiarLink(sessaoId) {
+    try {
+      const data = await api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/link`, { method: 'POST' });
+      const url = `${window.location.origin}/?sharePublic=${data.token}`;
+      try { await navigator.clipboard.writeText(url); } catch (e) { /* ignora, mostra no prompt abaixo */ }
+      prompt('Link copiado! Envie pra quem precisa corrigir o catálogo (a pessoa não precisa de login, só digita o nome):', url);
+    } catch (e) { alert(e.message); }
+  }
+
+  // ---------- visualizador (PDF + marcação) -- compartilhado entre a
+  // tela autenticada (overlay quase cheio) e a página pública (tela
+  // inteira, depois que a pessoa digita o nome) ----------
+  const CATALOG_REVISAO_CORES = ['#e53935', '#1e88e5', '#43a047', '#fb8c00', '#000000'];
+  function catalogRevisaoAnotLabel(a) {
+    if (a.tipo === 'texto') return a.texto || '';
+    if (a.tipo === 'risco') return '[Risco/tachado]';
+    return '[Marcação de desenho]';
+  }
+  // `opts`: { session, anotacoes, podeResolver,
+  //   createAnotacao(payload) -> Promise<anotacao>,
+  //   resolverAnotacao(anotacaoId, resolvido) -> Promise<anotacao> | null,
+  //   reload() -> Promise<{session, anotacoes, podeResolver}>,
+  //   autorLabel: string, onClose: function|null }
+  function createCatalogRevisaoViewer(rootEl, opts) {
+    let session = opts.session;
+    let anotacoes = (opts.anotacoes || []).slice();
+    let podeResolver = !!opts.podeResolver;
+    let page = 1;
+    let tool = 'desenho';
+    let cor = CATALOG_REVISAO_CORES[0];
+    let espessura = 3;
+    let mostrarResolvidas = true;
+    let pdfDoc = null;
+    let pollTimer = null;
+    let destroyed = false;
+    let drawingPoints = null; // pontos em px do canvas, convertidos só ao salvar
+    let savingAnotacao = false;
+
+    rootEl.innerHTML = `
+      <div class="catalog-revisao-viewer">
+        <div class="catalog-revisao-topbar">
+          <h3>${escapeHtml(session.titulo || 'Revisão de catálogo')}</h3>
+          <span class="muted">${escapeHtml(opts.autorLabel || '')}</span>
+          ${opts.onClose ? '<button class="btn-secondary" id="crvCloseBtn" type="button">Fechar ✕</button>' : ''}
+        </div>
+        <div class="catalog-revisao-body">
+          <div class="catalog-revisao-toolbar">
+            <div class="catalog-revisao-tool-group">
+              <label>Ferramenta</label>
+              <button type="button" class="catalog-revisao-tool-btn" data-crv-tool="desenho">✏️ Desenho livre</button>
+              <button type="button" class="catalog-revisao-tool-btn" data-crv-tool="texto">🔤 Texto</button>
+              <button type="button" class="catalog-revisao-tool-btn" data-crv-tool="risco">╱ Risco/tachado</button>
+            </div>
+            <div class="catalog-revisao-tool-group">
+              <label>Cor</label>
+              <div class="catalog-revisao-color-row" id="crvColorRow"></div>
+            </div>
+            <div class="catalog-revisao-tool-group">
+              <label>Espessura</label>
+              <input type="range" id="crvEspessura" min="1" max="12" value="3">
+            </div>
+            <div class="catalog-revisao-tool-group">
+              <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:400;text-transform:none;letter-spacing:0;">
+                <input type="checkbox" id="crvMostrarResolvidas" checked> Mostrar já resolvidas
+              </label>
+            </div>
+          </div>
+          <div class="catalog-revisao-canvas-wrap" id="crvCanvasWrap">
+            <div class="catalog-revisao-canvas-stage" id="crvStage">
+              <canvas id="crvPdfCanvas"></canvas>
+              <canvas class="catalog-revisao-overlay-canvas" id="crvOverlayCanvas"></canvas>
+            </div>
+          </div>
+          <div class="catalog-revisao-sidebar">
+            <h4>Marcações desta página</h4>
+            <div id="crvAnotList"></div>
+            <p class="muted" id="crvAnotEmpty" hidden>Nenhuma marcação nesta página ainda.</p>
+          </div>
+        </div>
+        <div class="catalog-revisao-pagenav">
+          <button class="btn-secondary" id="crvPrevPage" type="button">← Página anterior</button>
+          <span id="crvPageLabel"></span>
+          <button class="btn-secondary" id="crvNextPage" type="button">Próxima página →</button>
+        </div>
+        <p class="error" id="crvError" style="margin:0 16px 10px;" hidden></p>
+      </div>
+    `;
+
+    const pdfCanvas = rootEl.querySelector('#crvPdfCanvas');
+    const overlayCanvas = rootEl.querySelector('#crvOverlayCanvas');
+    const stage = rootEl.querySelector('#crvStage');
+    const ctx = overlayCanvas.getContext('2d');
+    const errorEl = rootEl.querySelector('#crvError');
+
+    function showError(msg) { errorEl.textContent = msg; errorEl.hidden = !msg; }
+
+    // ---- toolbar ----
+    const colorRow = rootEl.querySelector('#crvColorRow');
+    CATALOG_REVISAO_CORES.forEach((c) => {
+      const dot = document.createElement('button');
+      dot.type = 'button';
+      dot.className = 'catalog-revisao-color-dot' + (c === cor ? ' active' : '');
+      dot.style.background = c;
+      dot.onclick = () => {
+        cor = c;
+        colorRow.querySelectorAll('.catalog-revisao-color-dot').forEach((d) => d.classList.remove('active'));
+        dot.classList.add('active');
+      };
+      colorRow.appendChild(dot);
+    });
+    function setTool(t) {
+      tool = t;
+      rootEl.querySelectorAll('[data-crv-tool]').forEach((b) => b.classList.toggle('active', b.dataset.crvTool === t));
+    }
+    rootEl.querySelectorAll('[data-crv-tool]').forEach((b) => { b.onclick = () => setTool(b.dataset.crvTool); });
+    setTool('desenho');
+    rootEl.querySelector('#crvEspessura').oninput = (e) => { espessura = Number(e.target.value) || 3; };
+    rootEl.querySelector('#crvMostrarResolvidas').onchange = (e) => { mostrarResolvidas = e.target.checked; redrawOverlay(); renderSidebarList(); };
+    if (opts.onClose) rootEl.querySelector('#crvCloseBtn').onclick = () => { destroy(); opts.onClose(); };
+
+    // ---- renderização da página do PDF ----
+    async function loadPdfDoc() {
+      await ensureCatalogRevisaoPdfJsLoaded();
+      pdfDoc = await window.pdfjsLib.getDocument(session.arquivo.url).promise;
+    }
+    async function renderPage() {
+      const pdfPage = await pdfDoc.getPage(page);
+      const wrapWidth = Math.max(280, rootEl.querySelector('#crvCanvasWrap').clientWidth - 40);
+      const baseViewport = pdfPage.getViewport({ scale: 1 });
+      const scale = Math.min(1.8, wrapWidth / baseViewport.width);
+      const viewport = pdfPage.getViewport({ scale });
+      pdfCanvas.width = overlayCanvas.width = Math.ceil(viewport.width);
+      pdfCanvas.height = overlayCanvas.height = Math.ceil(viewport.height);
+      stage.style.width = pdfCanvas.width + 'px';
+      stage.style.height = pdfCanvas.height + 'px';
+      const pdfCtx = pdfCanvas.getContext('2d');
+      await pdfPage.render({ canvasContext: pdfCtx, viewport }).promise;
+      rootEl.querySelector('#crvPageLabel').textContent = `Página ${page} de ${session.arquivo.pageCount}`;
+      rootEl.querySelector('#crvPrevPage').disabled = page <= 1;
+      rootEl.querySelector('#crvNextPage').disabled = page >= session.arquivo.pageCount;
+      redrawOverlay();
+      renderSidebarList();
+    }
+    rootEl.querySelector('#crvPrevPage').onclick = () => { if (page > 1) { page -= 1; renderPage(); } };
+    rootEl.querySelector('#crvNextPage').onclick = () => { if (page < session.arquivo.pageCount) { page += 1; renderPage(); } };
+
+    // ---- desenho da camada de marcação ----
+    function pageAnotacoes() {
+      return anotacoes.filter((a) => a.page === page && (mostrarResolvidas || !a.resolvido));
+    }
+    function wrapTextoLines(texto, maxWidth) {
+      const words = String(texto).split(/\s+/);
+      const lines = [];
+      let cur = '';
+      words.forEach((w) => {
+        const test = cur ? cur + ' ' + w : w;
+        if (ctx.measureText(test).width > maxWidth && cur) { lines.push(cur); cur = w; } else { cur = test; }
+      });
+      if (cur) lines.push(cur);
+      return lines;
+    }
+    function drawAnotacao(a) {
+      if (a.tipo === 'texto') {
+        const x = a.x * overlayCanvas.width, y = a.y * overlayCanvas.height;
+        ctx.font = '12.5px Arial, sans-serif';
+        const lines = wrapTextoLines(a.texto, 190);
+        const lineH = 16;
+        const boxW = 206, boxH = lines.length * lineH + 22;
+        ctx.globalAlpha = a.resolvido ? 0.5 : 0.96;
+        ctx.fillStyle = '#fff9c4';
+        ctx.strokeStyle = a.cor || '#e53935';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(x, y, boxW, boxH, 6); else ctx.rect(x, y, boxW, boxH);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#333';
+        ctx.fillText(a.autorNome || '', x + 8, y + 14);
+        lines.forEach((ln, i) => ctx.fillText(ln, x + 8, y + 30 + i * lineH));
+        if (a.resolvido) { ctx.fillStyle = '#2e7d32'; ctx.font = 'bold 13px Arial'; ctx.fillText('✓ feita', x + boxW - 48, y + 14); }
+        ctx.globalAlpha = 1;
+      } else {
+        const pts = (a.pontos || []).map((p) => ({ x: p.x * overlayCanvas.width, y: p.y * overlayCanvas.height }));
+        if (pts.length < 2) return;
+        ctx.globalAlpha = a.resolvido ? 0.4 : 0.92;
+        ctx.strokeStyle = a.cor || '#e53935';
+        ctx.lineWidth = a.espessura || 3;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        pts.slice(1).forEach((p) => ctx.lineTo(p.x, p.y));
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+    }
+    function redrawOverlay() {
+      ctx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+      pageAnotacoes().forEach(drawAnotacao);
+      if (drawingPoints && drawingPoints.length >= 1) {
+        ctx.globalAlpha = 0.9;
+        ctx.strokeStyle = cor;
+        ctx.lineWidth = espessura;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(drawingPoints[0].x, drawingPoints[0].y);
+        drawingPoints.slice(1).forEach((p) => ctx.lineTo(p.x, p.y));
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    function canvasPointFromEvent(e) {
+      const rect = overlayCanvas.getBoundingClientRect();
+      const x = Math.min(Math.max((e.clientX - rect.left) * (overlayCanvas.width / rect.width), 0), overlayCanvas.width);
+      const y = Math.min(Math.max((e.clientY - rect.top) * (overlayCanvas.height / rect.height), 0), overlayCanvas.height);
+      return { x, y };
+    }
+
+    async function salvarAnotacao(payload) {
+      if (savingAnotacao) return;
+      savingAnotacao = true;
+      try {
+        const anotacao = await opts.createAnotacao(payload);
+        anotacoes.push(anotacao);
+        redrawOverlay();
+        renderSidebarList();
+        showError('');
+      } catch (e) {
+        showError(e.message || 'Não foi possível salvar a marcação.');
+      } finally {
+        savingAnotacao = false;
+      }
+    }
+
+    let textoFormEl = null;
+    function closeTextoForm() { if (textoFormEl) { textoFormEl.remove(); textoFormEl = null; } }
+    function abrirTextoForm(canvasPt) {
+      closeTextoForm();
+      const rect = overlayCanvas.getBoundingClientRect();
+      const stageRect = stage.getBoundingClientRect();
+      const left = (canvasPt.x / overlayCanvas.width) * rect.width + (rect.left - stageRect.left);
+      const top = (canvasPt.y / overlayCanvas.height) * rect.height + (rect.top - stageRect.top);
+      textoFormEl = document.createElement('div');
+      textoFormEl.style.position = 'absolute';
+      textoFormEl.style.left = Math.max(0, left) + 'px';
+      textoFormEl.style.top = Math.max(0, top) + 'px';
+      textoFormEl.style.zIndex = '6';
+      textoFormEl.style.background = '#fff';
+      textoFormEl.style.border = '2px solid ' + cor;
+      textoFormEl.style.borderRadius = '6px';
+      textoFormEl.style.padding = '6px';
+      textoFormEl.innerHTML = `
+        <textarea rows="3" style="width:200px;font-size:12.5px;font-family:inherit;border:1px solid var(--border);border-radius:4px;padding:4px;" placeholder="Escreva a correção..."></textarea>
+        <div style="display:flex;gap:6px;margin-top:4px;">
+          <button type="button" class="btn-primary" style="padding:4px 8px;font-size:12px;" data-crv-texto-save>Marcar</button>
+          <button type="button" class="btn-secondary" style="padding:4px 8px;font-size:12px;" data-crv-texto-cancel>Cancelar</button>
+        </div>
+      `;
+      stage.appendChild(textoFormEl);
+      const textarea = textoFormEl.querySelector('textarea');
+      textarea.focus();
+      textoFormEl.querySelector('[data-crv-texto-cancel]').onclick = () => closeTextoForm();
+      textoFormEl.querySelector('[data-crv-texto-save]').onclick = async () => {
+        const texto = textarea.value.trim();
+        closeTextoForm();
+        if (!texto) return;
+        await salvarAnotacao({
+          tipo: 'texto', page, cor,
+          x: canvasPt.x / overlayCanvas.width,
+          y: canvasPt.y / overlayCanvas.height,
+          texto
+        });
+      };
+    }
+
+    let riscoStart = null;
+    overlayCanvas.addEventListener('pointerdown', (e) => {
+      if (savingAnotacao) return;
+      const pt = canvasPointFromEvent(e);
+      if (tool === 'texto') { abrirTextoForm(pt); return; }
+      overlayCanvas.setPointerCapture(e.pointerId);
+      if (tool === 'risco') { riscoStart = pt; drawingPoints = [pt]; return; }
+      drawingPoints = [pt];
+    });
+    overlayCanvas.addEventListener('pointermove', (e) => {
+      if (!drawingPoints) return;
+      const pt = canvasPointFromEvent(e);
+      if (tool === 'risco') { drawingPoints = [riscoStart, pt]; } else { drawingPoints.push(pt); }
+      redrawOverlay();
+    });
+    async function finalizarDesenho(e) {
+      if (!drawingPoints) return;
+      const pts = drawingPoints;
+      drawingPoints = null;
+      riscoStart = null;
+      redrawOverlay();
+      if (pts.length < 2) return;
+      const pontos = pts.map((p) => ({ x: p.x / overlayCanvas.width, y: p.y / overlayCanvas.height }));
+      await salvarAnotacao({ tipo: tool === 'risco' ? 'risco' : 'desenho', page, cor, espessura, pontos });
+    }
+    overlayCanvas.addEventListener('pointerup', finalizarDesenho);
+    overlayCanvas.addEventListener('pointercancel', finalizarDesenho);
+
+    // ---- lista lateral ----
+    function renderSidebarList() {
+      const list = rootEl.querySelector('#crvAnotList');
+      const items = pageAnotacoes().slice().sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+      list.innerHTML = '';
+      rootEl.querySelector('#crvAnotEmpty').hidden = items.length > 0;
+      items.forEach((a) => {
+        const div = document.createElement('div');
+        div.className = 'catalog-revisao-anot-item' + (a.resolvido ? ' resolvido' : '');
+        div.innerHTML = `
+          <div class="autor">${escapeHtml(a.autorNome || '')}</div>
+          <div class="quando">${catalogRevisaoFmtQuando(a.createdAt)}${a.resolvido ? ' · feita por ' + escapeHtml(a.resolvidoPorNome || '') : ''}</div>
+          <div class="texto-preview">${escapeHtml(catalogRevisaoAnotLabel(a))}</div>
+        `;
+        if (podeResolver && opts.resolverAnotacao) {
+          const btn = document.createElement('button');
+          btn.className = 'btn-secondary';
+          btn.textContent = a.resolvido ? 'Reabrir' : 'Marcar como feita';
+          btn.onclick = async () => {
+            try {
+              const updated = await opts.resolverAnotacao(a.id, !a.resolvido);
+              anotacoes = anotacoes.map((x) => (x.id === updated.id ? updated : x));
+              redrawOverlay();
+              renderSidebarList();
+            } catch (e) { showError(e.message); }
+          };
+          div.appendChild(btn);
+        }
+        list.appendChild(div);
+      });
+    }
+
+    // ---- polling "tempo real" ----
+    async function pollOnce() {
+      if (destroyed || drawingPoints || textoFormEl) return;
+      try {
+        const fresh = await opts.reload();
+        session = fresh.session;
+        anotacoes = fresh.anotacoes || [];
+        podeResolver = !!fresh.podeResolver;
+        redrawOverlay();
+        renderSidebarList();
+      } catch (e) { /* ignora falha pontual de polling */ }
+    }
+    pollTimer = setInterval(pollOnce, 5000);
+
+    function destroy() {
+      destroyed = true;
+      if (pollTimer) clearInterval(pollTimer);
+    }
+
+    const ready = (async () => {
+      try {
+        await loadPdfDoc();
+        await renderPage();
+      } catch (e) {
+        showError('Não consegui abrir esse PDF. Tente recarregar a página.');
+      }
+    })();
+
+    return { destroy, ready };
+  }
+
+  let catalogRevisaoActiveViewer = null;
+  async function openCatalogRevisaoViewerAutenticado(sessaoId) {
+    try {
+      const data = await api('/api/produtos/catalogo-revisao-sessoes/' + sessaoId);
+      $('#catalogRevisaoViewerOverlay').hidden = false;
+      if (catalogRevisaoActiveViewer) catalogRevisaoActiveViewer.destroy();
+      catalogRevisaoActiveViewer = createCatalogRevisaoViewer($('#catalogRevisaoViewerRoot'), {
+        session: data.session,
+        anotacoes: data.anotacoes,
+        podeResolver: data.podeResolver,
+        autorLabel: currentUser ? currentUser.name : '',
+        createAnotacao: (payload) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes`, { method: 'POST', body: JSON.stringify(payload) }).then((r) => r.anotacao),
+        resolverAnotacao: (anotacaoId, resolvido) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes/${anotacaoId}/resolver`, { method: 'PUT', body: JSON.stringify({ resolvido }) }).then((r) => r.anotacao),
+        reload: () => api('/api/produtos/catalogo-revisao-sessoes/' + sessaoId),
+        onClose: () => { $('#catalogRevisaoViewerOverlay').hidden = true; }
+      });
+    } catch (e) { alert(e.message); }
+  }
+
+  // ---------- página pública (link externo, sem login) ----------
+  let catalogRevisaoPublicToken = null;
+  let catalogRevisaoPublicNome = null;
+  function startCatalogRevisaoPublicMode(payload, shareToken) {
+    catalogRevisaoPublicToken = shareToken;
+    showScreen('catalog-revisao-public');
+    $('#catalogRevisaoPublicTitle').textContent = payload.session.titulo || 'Revisão de catálogo';
+    $('#catalogRevisaoPublicError').hidden = true;
+    $('#catalogRevisaoPublicGateWrap').hidden = false;
+    $('#catalogRevisaoPublicViewerRoot').hidden = true;
+    $('#catalogRevisaoPublicNomeInput').value = '';
+    const entrar = () => {
+      const nome = $('#catalogRevisaoPublicNomeInput').value.trim();
+      if (!nome) {
+        $('#catalogRevisaoPublicError').textContent = 'Digite seu nome pra continuar -- fica registrado em cada marcação que você fizer.';
+        $('#catalogRevisaoPublicError').hidden = false;
+        return;
+      }
+      catalogRevisaoPublicNome = nome;
+      $('#catalogRevisaoPublicGateWrap').hidden = true;
+      const root = $('#catalogRevisaoPublicViewerRoot');
+      root.hidden = false;
+      createCatalogRevisaoViewer(root, {
+        session: payload.session,
+        anotacoes: payload.anotacoes,
+        podeResolver: false,
+        autorLabel: nome + ' (via link externo)',
+        createAnotacao: (annPayload) => catalogRevisaoPublicFetch(
+          `/api/produtos/catalogo-revisao-sessoes/public/${encodeURIComponent(shareToken)}/anotacoes`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ nome: catalogRevisaoPublicNome }, annPayload)) }
+        ).then((r) => r.anotacao),
+        resolverAnotacao: null,
+        reload: () => catalogRevisaoPublicFetch(`/api/produtos/catalogo-revisao-sessoes/public/${encodeURIComponent(shareToken)}`),
+        onClose: null
+      });
+    };
+    $('#catalogRevisaoPublicEntrarBtn').onclick = entrar;
+    $('#catalogRevisaoPublicNomeInput').onkeydown = (e) => { if (e.key === 'Enter') entrar(); };
   }
   async function loadExpositoresCatalogo() {
     try {

@@ -10,3 +10,10 @@ bloquear domínios externos, e pra nunca depender de um CDN de fora do ar.
   Usada só no NAVEGADOR (carregada em public/index.html), nunca no
   servidor — por isso não é uma dependência do package.json, é só um
   arquivo estático como os de public/sounds/.
+
+- pdfjs/pdf.min.js + pdfjs/pdf.worker.min.js — PDF.js (Mozilla), versão
+  3.11.174, licença Apache-2.0. Baixado via `npm pack pdfjs-dist@3.11.174`
+  e copiado de `package/legacy/build/` (build "legacy", mais compatível
+  com navegadores mais antigos que o build padrão). Usado só no
+  NAVEGADOR, pra renderizar as páginas do PDF na tela de Revisão de
+  Catálogo com Marcação (158ª rodada, pedido da Raquel).

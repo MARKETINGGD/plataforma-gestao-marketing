@@ -12101,7 +12101,8 @@
     return '[Marcação de desenho]';
   }
   // `opts`: { session, anotacoes, podeResolver,
-  //   createAnotacao(payload) -> Promise<anotacao>,
+  //   createAnotacao(payload) -> Promise<{anotacao, authorToken}>,
+  //   deleteAnotacao(anotacaoId, authorToken) -> Promise<void>,
   //   resolverAnotacao(anotacaoId, resolvido) -> Promise<anotacao> | null,
   //   reload() -> Promise<{session, anotacoes, podeResolver}>,
   //   autorLabel: string, onClose: function|null }
@@ -12109,6 +12110,15 @@
     let session = opts.session;
     let anotacoes = (opts.anotacoes || []).slice();
     let podeResolver = !!opts.podeResolver;
+    // Pedido da Raquel: enquanto a tela de revisão estiver aberta (sem
+    // fechar/recarregar), quem marcou pode se arrepender e excluir a
+    // própria marcação. O "authorToken" de cada marcação criada NESTA
+    // sessão de navegação fica só aqui em memória (nunca em localStorage,
+    // nunca volta do servidor em outra carga) -- ao fechar a tela ou
+    // recarregar, essa posse se perde de vez, e a partir daí só
+    // Coordenador(a)/Designer/admin pode agir (marcando como feita, nunca
+    // excluindo -- ver requireCatalogRevisaoResolver no backend).
+    let myAuthorTokens = new Map();
     let page = 1;
     let tool = 'desenho';
     let cor = CATALOG_REVISAO_CORES[0];
@@ -12305,8 +12315,9 @@
       if (savingAnotacao) return;
       savingAnotacao = true;
       try {
-        const anotacao = await opts.createAnotacao(payload);
+        const { anotacao, authorToken } = await opts.createAnotacao(payload);
         anotacoes.push(anotacao);
+        if (authorToken) myAuthorTokens.set(anotacao.id, authorToken);
         redrawOverlay();
         renderSidebarList();
         showError('');
@@ -12414,6 +12425,26 @@
           };
           div.appendChild(btn);
         }
+        // Excluir: só pra quem marcou, só nesta mesma sessão de tela
+        // aberta (ver myAuthorTokens acima), e só enquanto não tiver sido
+        // marcada como feita.
+        if (!a.resolvido && myAuthorTokens.has(a.id) && opts.deleteAnotacao) {
+          const delBtn = document.createElement('button');
+          delBtn.className = 'btn-secondary';
+          delBtn.textContent = 'Excluir';
+          delBtn.style.marginLeft = '6px';
+          delBtn.onclick = async () => {
+            if (!confirm('Excluir esta marcação? Essa ação não pode ser desfeita.')) return;
+            try {
+              await opts.deleteAnotacao(a.id, myAuthorTokens.get(a.id));
+              myAuthorTokens.delete(a.id);
+              anotacoes = anotacoes.filter((x) => x.id !== a.id);
+              redrawOverlay();
+              renderSidebarList();
+            } catch (e) { showError(e.message); }
+          };
+          div.appendChild(delBtn);
+        }
         list.appendChild(div);
       });
     }
@@ -12460,7 +12491,8 @@
         anotacoes: data.anotacoes,
         podeResolver: data.podeResolver,
         autorLabel: currentUser ? currentUser.name : '',
-        createAnotacao: (payload) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes`, { method: 'POST', body: JSON.stringify(payload) }).then((r) => r.anotacao),
+        createAnotacao: (payload) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes`, { method: 'POST', body: JSON.stringify(payload) }),
+        deleteAnotacao: (anotacaoId, authorToken) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes/${anotacaoId}`, { method: 'DELETE', body: JSON.stringify({ authorToken }) }),
         resolverAnotacao: (anotacaoId, resolvido) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes/${anotacaoId}/resolver`, { method: 'PUT', body: JSON.stringify({ resolvido }) }).then((r) => r.anotacao),
         reload: () => api('/api/produtos/catalogo-revisao-sessoes/' + sessaoId),
         onClose: () => { $('#catalogRevisaoViewerOverlay').hidden = true; }
@@ -12471,6 +12503,7 @@
   // ---------- página pública (link externo, sem login) ----------
   let catalogRevisaoPublicToken = null;
   let catalogRevisaoPublicNome = null;
+  let catalogRevisaoPublicSetor = null;
   function startCatalogRevisaoPublicMode(payload, shareToken) {
     catalogRevisaoPublicToken = shareToken;
     showScreen('catalog-revisao-public');
@@ -12479,14 +12512,17 @@
     $('#catalogRevisaoPublicGateWrap').hidden = false;
     $('#catalogRevisaoPublicViewerRoot').hidden = true;
     $('#catalogRevisaoPublicNomeInput').value = '';
+    $('#catalogRevisaoPublicSetorInput').value = '';
     const entrar = () => {
       const nome = $('#catalogRevisaoPublicNomeInput').value.trim();
-      if (!nome) {
-        $('#catalogRevisaoPublicError').textContent = 'Digite seu nome pra continuar -- fica registrado em cada marcação que você fizer.';
+      const setor = $('#catalogRevisaoPublicSetorInput').value.trim();
+      if (!nome || !setor) {
+        $('#catalogRevisaoPublicError').textContent = 'Digite seu nome e seu setor pra continuar -- fica registrado em cada marcação que você fizer.';
         $('#catalogRevisaoPublicError').hidden = false;
         return;
       }
       catalogRevisaoPublicNome = nome;
+      catalogRevisaoPublicSetor = setor;
       $('#catalogRevisaoPublicGateWrap').hidden = true;
       const root = $('#catalogRevisaoPublicViewerRoot');
       root.hidden = false;
@@ -12494,11 +12530,15 @@
         session: payload.session,
         anotacoes: payload.anotacoes,
         podeResolver: false,
-        autorLabel: nome + ' (via link externo)',
+        autorLabel: `${nome} (${setor}) -- via link externo`,
         createAnotacao: (annPayload) => catalogRevisaoPublicFetch(
           `/api/produtos/catalogo-revisao-sessoes/public/${encodeURIComponent(shareToken)}/anotacoes`,
-          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ nome: catalogRevisaoPublicNome }, annPayload)) }
-        ).then((r) => r.anotacao),
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ nome: catalogRevisaoPublicNome, setor: catalogRevisaoPublicSetor }, annPayload)) }
+        ),
+        deleteAnotacao: (anotacaoId, authorToken) => catalogRevisaoPublicFetch(
+          `/api/produtos/catalogo-revisao-sessoes/public/${encodeURIComponent(shareToken)}/anotacoes/${anotacaoId}`,
+          { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ authorToken }) }
+        ),
         resolverAnotacao: null,
         reload: () => catalogRevisaoPublicFetch(`/api/produtos/catalogo-revisao-sessoes/public/${encodeURIComponent(shareToken)}`),
         onClose: null
@@ -12506,6 +12546,7 @@
     };
     $('#catalogRevisaoPublicEntrarBtn').onclick = entrar;
     $('#catalogRevisaoPublicNomeInput').onkeydown = (e) => { if (e.key === 'Enter') entrar(); };
+    $('#catalogRevisaoPublicSetorInput').onkeydown = (e) => { if (e.key === 'Enter') entrar(); };
   }
   async function loadExpositoresCatalogo() {
     try {

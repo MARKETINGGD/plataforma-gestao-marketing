@@ -1241,11 +1241,13 @@ router.post('/catalogo-revisao-sessoes/:id/anotacoes', requireAuth, (req, res) =
   if (!session) return res.status(404).json({ error: 'Sessão de revisão não encontrada.' });
   const { out, error } = validAnotacaoBody(req.body || {}, session);
   if (error) return res.status(400).json({ error });
+  const authorToken = nanoid();
   const anotacao = Object.assign({
     id: nanoid(),
     sessaoId: req.params.id,
     autorNome: req.user.name,
     autorUserId: req.user.id,
+    authorToken,
     createdAt: new Date().toISOString(),
     resolvido: false,
     resolvidoEm: null,
@@ -1253,7 +1255,25 @@ router.post('/catalogo-revisao-sessoes/:id/anotacoes', requireAuth, (req, res) =
     resolvidoPorUserId: null
   }, out);
   db.get('catalogRevisaoAnotacoes').push(anotacao).write();
-  res.json({ anotacao: serializeCatalogRevisaoAnotacao(anotacao) });
+  res.json({ anotacao: serializeCatalogRevisaoAnotacao(anotacao), authorToken });
+});
+
+// Exclusão da PRÓPRIA marcação, só enquanto quem marcou ainda está com a
+// revisão aberta (o navegador guarda o authorToken só em memória -- ao
+// fechar/recarregar a tela, ele se perde e a marcação não pode mais ser
+// excluída por ninguém; a partir daí só Coordenador(a)/Designer/admin pode
+// agir sobre ela, marcando como feita, nunca excluindo).
+router.delete('/catalogo-revisao-sessoes/:id/anotacoes/:anotacaoId', requireAuth, (req, res) => {
+  const anotacao = db.get('catalogRevisaoAnotacoes').find({ id: req.params.anotacaoId, sessaoId: req.params.id }).value();
+  if (!anotacao) return res.status(404).json({ error: 'Marcação não encontrada.' });
+  if (anotacao.resolvido) return res.status(403).json({ error: 'Esta marcação já foi concluída e não pode mais ser excluída.' });
+  const authorToken = str((req.body || {}).authorToken);
+  if (!authorToken || authorToken !== anotacao.authorToken) {
+    return res.status(403).json({ error: 'Você só pode excluir uma marcação enquanto estiver com a revisão aberta, sem ter fechado a tela.' });
+  }
+  db.get('catalogRevisaoAnotacoes').remove({ id: req.params.anotacaoId }).write();
+  logAudit({ user: req.user, entityType: 'catalogoRevisaoAnotacao', entityId: anotacao.id, entityLabel: `página ${anotacao.page}`, action: 'excluir' });
+  res.json({ ok: true });
 });
 
 router.put('/catalogo-revisao-sessoes/:id/anotacoes/:anotacaoId/resolver', requireAuth, requireCatalogRevisaoResolver, (req, res) => {
@@ -1287,14 +1307,18 @@ router.post('/catalogo-revisao-sessoes/public/:token/anotacoes', (req, res) => {
   if (!session) return res.status(404).json({ error: 'Link inválido ou desativado.' });
   const b = req.body || {};
   const nomeTrim = str(b.nome);
+  const setorTrim = str(b.setor);
   if (!nomeTrim) return res.status(400).json({ error: 'Informe seu nome antes de marcar -- fica registrado quem corrigiu.' });
+  if (!setorTrim) return res.status(400).json({ error: 'Informe seu setor antes de marcar -- fica registrado quem corrigiu.' });
   const { out, error } = validAnotacaoBody(b, session);
   if (error) return res.status(400).json({ error });
+  const authorToken = nanoid();
   const anotacao = Object.assign({
     id: nanoid(),
     sessaoId: session.id,
-    autorNome: `${nomeTrim} (via link externo)`,
+    autorNome: `${nomeTrim} (${setorTrim}) -- via link externo`,
     autorUserId: null,
+    authorToken,
     createdAt: new Date().toISOString(),
     resolvido: false,
     resolvidoEm: null,
@@ -1302,8 +1326,24 @@ router.post('/catalogo-revisao-sessoes/public/:token/anotacoes', (req, res) => {
     resolvidoPorUserId: null
   }, out);
   db.get('catalogRevisaoAnotacoes').push(anotacao).write();
-  logAudit({ user: { id: null, name: `${nomeTrim} (via link externo)` }, entityType: 'catalogoRevisaoAnotacao', entityId: anotacao.id, entityLabel: `página ${anotacao.page}`, action: 'create', details: 'Marcação criada por visitante via link externo.' });
-  res.json({ anotacao: serializeCatalogRevisaoAnotacao(anotacao) });
+  logAudit({ user: { id: null, name: `${nomeTrim} (${setorTrim}) -- via link externo` }, entityType: 'catalogoRevisaoAnotacao', entityId: anotacao.id, entityLabel: `página ${anotacao.page}`, action: 'create', details: 'Marcação criada por visitante via link externo.' });
+  res.json({ anotacao: serializeCatalogRevisaoAnotacao(anotacao), authorToken });
+});
+
+router.delete('/catalogo-revisao-sessoes/public/:token/anotacoes/:anotacaoId', (req, res) => {
+  const link = shareLinks.findByToken(req.params.token);
+  if (!link || link.resource !== 'catalogRevisao') return res.status(404).json({ error: 'Link inválido ou desativado.' });
+  if (link.mode !== 'edicao') return res.status(403).json({ error: 'Este link não permite marcar correções.' });
+  const anotacao = db.get('catalogRevisaoAnotacoes').find({ id: req.params.anotacaoId, sessaoId: link.scopeKey }).value();
+  if (!anotacao) return res.status(404).json({ error: 'Marcação não encontrada.' });
+  if (anotacao.resolvido) return res.status(403).json({ error: 'Esta marcação já foi concluída e não pode mais ser excluída.' });
+  const authorToken = str((req.body || {}).authorToken);
+  if (!authorToken || authorToken !== anotacao.authorToken) {
+    return res.status(403).json({ error: 'Você só pode excluir uma marcação enquanto estiver com a revisão aberta, sem ter fechado a tela.' });
+  }
+  db.get('catalogRevisaoAnotacoes').remove({ id: req.params.anotacaoId }).write();
+  logAudit({ user: { id: null, name: anotacao.autorNome }, entityType: 'catalogoRevisaoAnotacao', entityId: anotacao.id, entityLabel: `página ${anotacao.page}`, action: 'excluir', details: 'Marcação excluída por visitante via link externo.' });
+  res.json({ ok: true });
 });
 
 module.exports = router;

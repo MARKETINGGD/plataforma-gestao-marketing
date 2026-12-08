@@ -12211,7 +12211,7 @@
       const pdfPage = await pdfDoc.getPage(page);
       const wrapWidth = Math.max(280, rootEl.querySelector('#crvCanvasWrap').clientWidth - 40);
       const baseViewport = pdfPage.getViewport({ scale: 1 });
-      const scale = Math.min(1.8, wrapWidth / baseViewport.width);
+      const scale = Math.max(0.1, wrapWidth / baseViewport.width);
       const viewport = pdfPage.getViewport({ scale });
       pdfCanvas.width = overlayCanvas.width = Math.ceil(viewport.width);
       pdfCanvas.height = overlayCanvas.height = Math.ceil(viewport.height);

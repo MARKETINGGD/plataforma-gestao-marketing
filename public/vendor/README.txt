@@ -11,9 +11,12 @@ bloquear domínios externos, e pra nunca depender de um CDN de fora do ar.
   servidor — por isso não é uma dependência do package.json, é só um
   arquivo estático como os de public/sounds/.
 
-- pdfjs/pdf.min.js + pdfjs/pdf.worker.min.js — PDF.js (Mozilla), versão
-  3.11.174, licença Apache-2.0. Baixado via `npm pack pdfjs-dist@3.11.174`
-  e copiado de `package/legacy/build/` (build "legacy", mais compatível
-  com navegadores mais antigos que o build padrão). Usado só no
-  NAVEGADOR, pra renderizar as páginas do PDF na tela de Revisão de
-  Catálogo com Marcação (158ª rodada, pedido da Raquel).
+- jspdf.umd.min.js — jsPDF, versão 2.5.1, licença MIT (biblioteca de
+  código aberto, gratuita pra este uso). Baixada via `npm pack
+  jspdf@2.5.1` e copiada de `package/dist/jspdf.umd.min.js` (pedido da
+  Raquel: baixar em PDF a versão do catálogo com as correções marcadas,
+  na tela de Revisão de Catálogo com Marcação). Carregada dinamicamente
+  só na hora em que alguém clica em "Baixar PDF com correções" (mesmo
+  padrão do ensureXlsxLoaded/ensureCatalogRevisaoPdfJsLoaded em
+  public/app.js) -- nunca no carregamento normal da Papoi. Usada só no
+  NAVEGADOR, nunca no servidor -- não é dependência do package.json.

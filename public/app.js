@@ -1008,6 +1008,24 @@
     });
     return xlsxLoadPromise;
   }
+  // jsPDF (public/vendor/jspdf.umd.min.js, guardado localmente, mesmo
+  // motivo do ensureXlsxLoaded acima) -- usada só pra montar o PDF
+  // "com correções" da tela de Revisão de Catálogo com Marcação (ver
+  // exportCatalogRevisaoComoPdf mais abaixo), carregada só na hora que
+  // alguém clica em baixar.
+  let jsPdfLoadPromise = null;
+  function ensureJsPdfLoaded() {
+    if (window.jspdf && window.jspdf.jsPDF) return Promise.resolve();
+    if (jsPdfLoadPromise) return jsPdfLoadPromise;
+    jsPdfLoadPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = '/vendor/jspdf.umd.min.js';
+      script.onload = () => resolve();
+      script.onerror = () => { jsPdfLoadPromise = null; reject(new Error('load-failed')); };
+      document.head.appendChild(script);
+    });
+    return jsPdfLoadPromise;
+  }
   async function exportRowsToExcel(filename, sheetName, headers, rows) {
     try {
       await ensureXlsxLoaded();
@@ -12100,6 +12118,144 @@
     if (a.tipo === 'risco') return '[Risco/tachado]';
     return '[Marcação de desenho]';
   }
+  // Desenha UMA marcação num canvas 2D qualquer (`ctx`, de tamanho
+  // `canvasW`x`canvasH` -- as coordenadas das marcações são sempre
+  // normalizadas 0-1 em cima desse tamanho). `renderRatio` escala as
+  // constantes de desenho (fonte, espessura etc, que são pensadas em
+  // "pixels visuais") pra resolução física real do canvas -- ver
+  // comentário grande sobre qualidade/renderRatio em createCatalogRevisaoViewer.
+  // Fica FORA do viewer (não é um método do closure) de propósito: tanto
+  // o viewer ao vivo (canvas na tela) quanto a exportação em PDF (canvas
+  // offscreen, ver exportCatalogRevisaoComoPdf) desenham exatamente do
+  // mesmo jeito, só mudando onde o resultado vai parar.
+  // Piso de qualidade: o tamanho NOMINAL da página no PDF (em pontos) de
+  // catálogos reais pode ser muito menor que a resolução de verdade das
+  // imagens lá dentro (confirmado com o catálogo real da Raquel, De Bacco
+  // 2027 -- imagens de ~2560x3200px numa página "nominal" de 68x76pt).
+  // SEMPRE renderiza (tela ao vivo e exportação em PDF) com pelo menos
+  // esse tanto de pixels físicos de largura -- "nunca mudar/perder a
+  // qualidade da imagem, sempre igual ao arquivo". Teto de segurança
+  // (CRV_QUALITY_MAX_PX) evita canvas gigantesco demais (memória/travar o
+  // navegador, ou arquivo de download enorme demais).
+  const CRV_QUALITY_FLOOR_PX = 3000;
+  const CRV_QUALITY_MAX_PX = 6000;
+  // Largura "de tela" assumida como referência pro tamanho das marcações
+  // na exportação em PDF (ver exportCatalogRevisaoComoPdf) -- não tem
+  // container de verdade numa exportação, então usa um valor típico de
+  // largura de tela pra manter a marcação no mesmo tamanho proporcional
+  // de sempre, não o tamanho físico do canvas em alta resolução.
+  const CRV_EXPORT_REFERENCE_WIDTH_PX = 800;
+  function catalogRevisaoDrawAnotacaoOnCtx(ctx, canvasW, canvasH, renderRatio, a) {
+    if (a.tipo === 'texto') {
+      const x = a.x * canvasW, y = a.y * canvasH;
+      ctx.font = `${12.5 * renderRatio}px Arial, sans-serif`;
+      const words = String(a.texto || '').split(/\s+/);
+      const maxWidth = 190 * renderRatio;
+      const lines = [];
+      let cur = '';
+      words.forEach((w) => {
+        const test = cur ? cur + ' ' + w : w;
+        if (ctx.measureText(test).width > maxWidth && cur) { lines.push(cur); cur = w; } else { cur = test; }
+      });
+      if (cur) lines.push(cur);
+      const lineH = 16 * renderRatio;
+      const boxW = 206 * renderRatio, boxH = lines.length * lineH + 22 * renderRatio;
+      ctx.globalAlpha = a.resolvido ? 0.5 : 0.96;
+      ctx.fillStyle = '#fff9c4';
+      ctx.strokeStyle = a.cor || '#e53935';
+      ctx.lineWidth = 2 * renderRatio;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, boxW, boxH, 6 * renderRatio); else ctx.rect(x, y, boxW, boxH);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#333';
+      ctx.fillText(a.autorNome || '', x + 8 * renderRatio, y + 14 * renderRatio);
+      lines.forEach((ln, i) => ctx.fillText(ln, x + 8 * renderRatio, y + 30 * renderRatio + i * lineH));
+      if (a.resolvido) { ctx.fillStyle = '#2e7d32'; ctx.font = `bold ${13 * renderRatio}px Arial`; ctx.fillText('✓ feita', x + boxW - 48 * renderRatio, y + 14 * renderRatio); }
+      ctx.globalAlpha = 1;
+    } else {
+      const pts = (a.pontos || []).map((p) => ({ x: p.x * canvasW, y: p.y * canvasH }));
+      if (pts.length < 2) return;
+      ctx.globalAlpha = a.resolvido ? 0.4 : 0.92;
+      ctx.strokeStyle = a.cor || '#e53935';
+      ctx.lineWidth = (a.espessura || 3) * renderRatio;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      pts.slice(1).forEach((p) => ctx.lineTo(p.x, p.y));
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+  // Monta um PDF novo (via jsPDF, ver ensureJsPdfLoaded) com todas as
+  // páginas do catálogo, cada uma já com as marcações desenhadas em cima
+  // (igual aparecem na tela) -- pedido da Raquel: "depois de todos terem
+  // feito correções no catálogo, deixe a opção p designer baixar em pdf a
+  // versão cm as correções". Reaproveita o MESMO PDF.js já carregado pro
+  // visualizador e a MESMA função de desenho (catalogRevisaoDrawAnotacaoOnCtx)
+  // usada na tela, só que desenhando num canvas offscreen por página, que
+  // depois vira uma imagem JPEG inserida no PDF de saída -- evita duplicar
+  // qualquer lógica de desenho das marcações.
+  async function exportCatalogRevisaoComoPdf(session, anotacoes, onProgress) {
+    await ensureCatalogRevisaoPdfJsLoaded();
+    await ensureJsPdfLoaded();
+    const pdfDoc = await window.pdfjsLib.getDocument(session.arquivo.url).promise;
+    const { jsPDF } = window.jspdf;
+    let outPdf = null;
+    const pageCount = session.arquivo.pageCount;
+    for (let page = 1; page <= pageCount; page += 1) {
+      if (onProgress) onProgress(page, pageCount);
+      const pdfPage = await pdfDoc.getPage(page);
+      const rotation = (session.rotations && session.rotations[page]) || 0;
+      // Exportação sempre na qualidade máxima disponível (teto de
+      // segurança), sem depender do tamanho de nenhuma tela -- é um
+      // arquivo pra download, não uma visualização ao vivo. Mesmo piso
+      // mínimo (CRV_QUALITY_FLOOR_PX) e teto de segurança
+      // (CRV_QUALITY_MAX_PX) usados na tela de marcação ao vivo (ver
+      // comentário grande em createCatalogRevisaoViewer/renderPage) --
+      // sem isso o PDF baixado sairia minúsculo/borrado pros mesmos
+      // catálogos com página NOMINAL pequena mas imagem de alta
+      // resolução por dentro (ex.: catálogo real da Raquel, De Bacco
+      // 2027). Se a página já nasce grande o bastante (nominal >= piso),
+      // não precisa ampliar -- só reduz se passar do teto.
+      const baseViewport = pdfPage.getViewport({ scale: 1, rotation });
+      const qualityScale = Math.min(CRV_QUALITY_MAX_PX, Math.max(CRV_QUALITY_FLOOR_PX, baseViewport.width)) / baseViewport.width;
+      const renderViewport = pdfPage.getViewport({ scale: qualityScale, rotation });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(renderViewport.width);
+      canvas.height = Math.ceil(renderViewport.height);
+      const ctx = canvas.getContext('2d');
+      await pdfPage.render({ canvasContext: ctx, viewport: renderViewport }).promise;
+      // As constantes de desenho (fonte, caixinha etc, ver
+      // catalogRevisaoDrawAnotacaoOnCtx) foram pensadas em "pixels de
+      // tela", pra uma página exibida com uns ~800px de largura (o
+      // tamanho típico do container na tela ao vivo, ver fitScale em
+      // renderPage) -- NÃO em pontos nominais do PDF, que pra um catálogo
+      // como o da Raquel (68pt de largura nominal) deixaria a caixinha
+      // enorme/cobrindo a página inteira se usasse qualityScale direto
+      // (qualityScale aqui chega a ~44x). Por isso usa a largura FINAL do
+      // canvas (já no piso/teto de qualidade) dividida por essa mesma
+      // referência de ~800px -- dá o mesmo tamanho proporcional de
+      // marcação que aparece ao vivo, não importa o tamanho nominal da
+      // página nem a rotação.
+      const renderRatio = canvas.width / CRV_EXPORT_REFERENCE_WIDTH_PX;
+      anotacoes.filter((a) => a.page === page).forEach((a) => catalogRevisaoDrawAnotacaoOnCtx(ctx, canvas.width, canvas.height, renderRatio, a));
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+      // Tamanho da página de saída em "pt" (unidade padrão do jsPDF) na
+      // mesma proporção do canvas renderizado (pt == px aqui, 1:1, já que
+      // é só a proporção/tamanho físico que importa pro PDF final).
+      const pageWptPt = renderViewport.width;
+      const pageHptPt = renderViewport.height;
+      const orientation = pageWptPt >= pageHptPt ? 'landscape' : 'portrait';
+      if (!outPdf) {
+        outPdf = new jsPDF({ orientation, unit: 'pt', format: [pageWptPt, pageHptPt] });
+      } else {
+        outPdf.addPage([pageWptPt, pageHptPt], orientation);
+      }
+      outPdf.addImage(dataUrl, 'JPEG', 0, 0, pageWptPt, pageHptPt);
+    }
+    return outPdf;
+  }
   // `opts`: { session, anotacoes, podeResolver,
   //   createAnotacao(payload) -> Promise<{anotacao, authorToken}>,
   //   deleteAnotacao(anotacaoId, authorToken) -> Promise<void>,
@@ -12133,20 +12289,9 @@
     const CRV_ZOOM_MIN = 0.25;
     const CRV_ZOOM_MAX = 4;
     const CRV_ZOOM_STEP = 1.2;
-    // Piso de qualidade: o tamanho NOMINAL da página no PDF (em pontos) de
-    // catálogos reais pode ser muito menor que a resolução de verdade das
-    // imagens lá dentro (confirmado com o catálogo real da Raquel, De Bacco
-    // 2027 -- imagens de ~2560x3200px numa página "nominal" de 68x76pt).
-    // Encaixar só pela largura do container (fitScale) sub-renderiza a
-    // página bem abaixo da resolução real das imagens, perdendo qualidade
-    // mesmo sem nenhum zoom. Por isso SEMPRE renderiza com pelo menos esse
-    // tanto de pixels físicos de largura, não importa o quão pequeno o
-    // container esteja -- "nunca mudar/perder a qualidade da imagem,
-    // sempre igual ao arquivo".
-    const CRV_QUALITY_FLOOR_PX = 3000;
-    // Teto de segurança -- zoom extremo + devicePixelRatio alto não pode
-    // gerar um canvas gigantesco a ponto de travar o navegador.
-    const CRV_QUALITY_MAX_PX = 6000;
+    // CRV_QUALITY_FLOOR_PX/CRV_QUALITY_MAX_PX: constantes de módulo (ver
+    // acima, perto de catalogRevisaoDrawAnotacaoOnCtx) -- reaproveitadas
+    // aqui e na exportação em PDF (exportCatalogRevisaoComoPdf).
     let pdfDoc = null;
     let pollTimer = null;
     let destroyed = false;
@@ -12208,6 +12353,14 @@
               </div>
               <button type="button" class="btn-secondary" id="crvZoomFit" style="margin-top:2px;">Ajustar à tela</button>
             </div>
+            <div class="catalog-revisao-tool-group" id="crvRotateGroup" hidden>
+              <label>Girar página</label>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" class="btn-secondary" id="crvRotateLeft" title="Girar à esquerda">↺ 90°</button>
+                <span id="crvRotateLabel" style="min-width:36px;text-align:center;font-size:12.5px;">0°</span>
+                <button type="button" class="btn-secondary" id="crvRotateRight" title="Girar à direita">↻ 90°</button>
+              </div>
+            </div>
           </div>
           <div class="catalog-revisao-canvas-wrap" id="crvCanvasWrap">
             <div class="catalog-revisao-canvas-stage" id="crvStage">
@@ -12225,6 +12378,12 @@
           <button class="btn-secondary" id="crvPrevPage" type="button">← Página anterior</button>
           <span id="crvPageLabel"></span>
           <button class="btn-secondary" id="crvNextPage" type="button">Próxima página →</button>
+          <span style="display:inline-flex;align-items:center;gap:4px;margin-left:10px;">
+            Ir para a página
+            <input type="number" id="crvGotoPageInput" min="1" style="width:64px;" />
+            <button class="btn-secondary" id="crvGotoPageBtn" type="button">Ir</button>
+          </span>
+          <button class="btn-primary" id="crvDownloadPdfBtn" style="margin-left:10px;" type="button" hidden>⬇ Baixar PDF com correções</button>
         </div>
         <p class="error" id="crvError" style="margin:0 16px 10px;" hidden></p>
       </div>
@@ -12275,6 +12434,71 @@
     rootEl.querySelector('#crvZoomFit').onclick = () => setZoom(1);
     updateZoomLabel();
 
+    // ---- girar página (0/90/180/270) ----
+    // A rotação é do DOCUMENTO (vale pra todo mundo que abrir essa
+    // sessão -- ver comentário no backend), não uma preferência pessoal
+    // de zoom. Por isso lê sempre de `session.rotations[page]` (nunca uma
+    // variável local isolada) e só quem pode resolver tem os botões
+    // visíveis/ativos; quem só visualiza (inclusive link externo) vê o
+    // grau atual mas não pode mudar.
+    function paginaRotacao() { return (session.rotations && session.rotations[page]) || 0; }
+    const rotateGroupEl = rootEl.querySelector('#crvRotateGroup');
+    const rotateLabelEl = rootEl.querySelector('#crvRotateLabel');
+    function updateRotateLabel() { rotateLabelEl.textContent = paginaRotacao() + '°'; }
+    if (podeResolver && opts.rotacionarPagina) rotateGroupEl.hidden = false;
+    async function girarPagina(delta) {
+      if (!opts.rotacionarPagina) return;
+      const nova = ((paginaRotacao() + delta) % 360 + 360) % 360;
+      try {
+        const updatedSession = await opts.rotacionarPagina(page, nova);
+        session = updatedSession;
+        updateRotateLabel();
+        await renderPage();
+      } catch (e) { showError(e.message || 'Não foi possível girar a página.'); }
+    }
+    rootEl.querySelector('#crvRotateLeft').onclick = () => girarPagina(-90);
+    rootEl.querySelector('#crvRotateRight').onclick = () => girarPagina(90);
+    updateRotateLabel();
+
+    // ---- ir direto pra uma página ----
+    rootEl.querySelector('#crvGotoPageInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') irParaPagina(); });
+    rootEl.querySelector('#crvGotoPageBtn').onclick = () => irParaPagina();
+    function irParaPagina() {
+      const input = rootEl.querySelector('#crvGotoPageInput');
+      const n = Math.round(Number(input.value));
+      const max = session.arquivo ? session.arquivo.pageCount : 1;
+      if (!Number.isFinite(n) || n < 1 || n > max) {
+        showError(`Digite um número de página entre 1 e ${max}.`);
+        return;
+      }
+      showError('');
+      page = n;
+      input.value = '';
+      renderPage();
+    }
+
+    // ---- baixar PDF com as correções (só Coordenador(a)/Designer/admin,
+    // pensado pra depois que todo mundo já marcou -- ver
+    // exportCatalogRevisaoComoPdf acima) ----
+    const downloadPdfBtn = rootEl.querySelector('#crvDownloadPdfBtn');
+    if (podeResolver) downloadPdfBtn.hidden = false;
+    downloadPdfBtn.onclick = async () => {
+      downloadPdfBtn.disabled = true;
+      const textoOriginal = downloadPdfBtn.textContent;
+      try {
+        const outPdf = await exportCatalogRevisaoComoPdf(session, anotacoes, (pg, total) => {
+          downloadPdfBtn.textContent = `Gerando... página ${pg} de ${total}`;
+        });
+        const nomeArquivo = (session.titulo || 'catalogo').replace(/[^a-z0-9áéíóúâêôãõç _-]/gi, '').trim() || 'catalogo';
+        outPdf.save(`${nomeArquivo} - com correcoes.pdf`);
+      } catch (e) {
+        showError('Não consegui gerar o PDF com as correções. ' + (e.message || ''));
+      } finally {
+        downloadPdfBtn.disabled = false;
+        downloadPdfBtn.textContent = textoOriginal;
+      }
+    };
+
     // ---- renderização da página do PDF ----
     async function loadPdfDoc() {
       await ensureCatalogRevisaoPdfJsLoaded();
@@ -12283,14 +12507,30 @@
     async function renderPage() {
       const pdfPage = await pdfDoc.getPage(page);
       const wrapWidth = Math.max(280, rootEl.querySelector('#crvCanvasWrap').clientWidth - 40);
-      const baseViewport = pdfPage.getViewport({ scale: 1 });
-      // Em cima do encaixe automático na largura disponível entra o zoom
-      // manual (zoomFactor, 100% = esse encaixe automático) -- pedido da
-      // Raquel pra poder tanto ver detalhe quanto ver a página inteira de
-      // uma vez.
+      // Rotação do documento (ver paginaRotacao acima) -- passada direto
+      // pro PDF.js em TODOS os viewports (base/exibição/renderização), que
+      // já devolve largura/altura trocadas sozinho pra 90°/270°. Assim o
+      // canvas inteiro (PDF + camada de marcação) nasce rotacionado, sem
+      // precisar de nenhuma conta extra de coordenada -- as marcações
+      // continuam normalizadas (0-1) em cima do canvas já rotacionado, e
+      // como a rotação é do documento (igual pra todo mundo), tudo
+      // continua alinhado pra quem quer que abra essa página depois.
+      const rotation = paginaRotacao();
+      const baseViewport = pdfPage.getViewport({ scale: 1, rotation });
+      // "Encaixa" sempre na largura disponível -- sem teto artificial de
+      // escala. Alguns PDFs de catálogo de verdade (confirmado com um
+      // catálogo real da Raquel, De Bacco 2027) declaram um tamanho de
+      // página NOMINAL minúsculo (umas poucas dezenas de pontos) mesmo
+      // tendo conteúdo em alta resolução por dentro -- um teto de escala
+      // deixaria a página ilegível (minúscula) bem no caso que mais
+      // importa. Deixa só um piso (nunca menor que a página real, scale
+      // mínima 0.1) pra nunca dar erro de canvas com tamanho zero/negativo.
+      // Em cima disso entra o zoom manual (zoomFactor, 100% = esse encaixe
+      // automático) -- pedido da Raquel pra poder tanto ver detalhe quanto
+      // ver a página inteira de uma vez.
       const fitScale = Math.max(0.1, wrapWidth / baseViewport.width);
       const scale = Math.max(0.05, fitScale * zoomFactor);
-      const viewport = pdfPage.getViewport({ scale });
+      const viewport = pdfPage.getViewport({ scale, rotation });
       // Renderiza na resolução FÍSICA da tela (scale * devicePixelRatio),
       // não só na resolução "CSS" -- senão a imagem do catálogo fica
       // borrada/em baixa qualidade em telas retina/4K, mesmo exibida no
@@ -12304,7 +12544,7 @@
         Math.max(scale * dpr, CRV_QUALITY_FLOOR_PX / baseViewport.width)
       );
       renderRatio = qualityScale / scale;
-      const renderViewport = pdfPage.getViewport({ scale: qualityScale });
+      const renderViewport = pdfPage.getViewport({ scale: qualityScale, rotation });
       canvasCssW = Math.ceil(viewport.width);
       canvasCssH = Math.ceil(viewport.height);
       pdfCanvas.width = overlayCanvas.width = Math.ceil(renderViewport.width);
@@ -12320,6 +12560,7 @@
       rootEl.querySelector('#crvPageLabel').textContent = `Página ${page} de ${session.arquivo.pageCount}`;
       rootEl.querySelector('#crvPrevPage').disabled = page <= 1;
       rootEl.querySelector('#crvNextPage').disabled = page >= session.arquivo.pageCount;
+      updateRotateLabel();
       redrawOverlay();
       renderSidebarList();
     }
@@ -12330,55 +12571,8 @@
     function pageAnotacoes() {
       return anotacoes.filter((a) => a.page === page && (mostrarResolvidas || !a.resolvido));
     }
-    function wrapTextoLines(texto, maxWidth) {
-      const words = String(texto).split(/\s+/);
-      const lines = [];
-      let cur = '';
-      words.forEach((w) => {
-        const test = cur ? cur + ' ' + w : w;
-        if (ctx.measureText(test).width > maxWidth && cur) { lines.push(cur); cur = w; } else { cur = test; }
-      });
-      if (cur) lines.push(cur);
-      return lines;
-    }
     function drawAnotacao(a) {
-      if (a.tipo === 'texto') {
-        const x = a.x * overlayCanvas.width, y = a.y * overlayCanvas.height;
-        // As constantes abaixo são tamanhos "visuais" (equivalentes a CSS
-        // px) -- multiplica por renderRatio (pixels físicos de canvas por
-        // pixel visual de CSS, ver renderPage) pra desenhar na resolução
-        // física real do canvas, senão a marcação fica minúscula depois do
-        // ajuste de qualidade da imagem (devicePixelRatio + piso mínimo).
-        ctx.font = `${12.5 * renderRatio}px Arial, sans-serif`;
-        const lines = wrapTextoLines(a.texto, 190 * renderRatio);
-        const lineH = 16 * renderRatio;
-        const boxW = 206 * renderRatio, boxH = lines.length * lineH + 22 * renderRatio;
-        ctx.globalAlpha = a.resolvido ? 0.5 : 0.96;
-        ctx.fillStyle = '#fff9c4';
-        ctx.strokeStyle = a.cor || '#e53935';
-        ctx.lineWidth = 2 * renderRatio;
-        ctx.beginPath();
-        if (ctx.roundRect) ctx.roundRect(x, y, boxW, boxH, 6 * renderRatio); else ctx.rect(x, y, boxW, boxH);
-        ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#333';
-        ctx.fillText(a.autorNome || '', x + 8 * renderRatio, y + 14 * renderRatio);
-        lines.forEach((ln, i) => ctx.fillText(ln, x + 8 * renderRatio, y + 30 * renderRatio + i * lineH));
-        if (a.resolvido) { ctx.fillStyle = '#2e7d32'; ctx.font = `bold ${13 * renderRatio}px Arial`; ctx.fillText('✓ feita', x + boxW - 48 * renderRatio, y + 14 * renderRatio); }
-        ctx.globalAlpha = 1;
-      } else {
-        const pts = (a.pontos || []).map((p) => ({ x: p.x * overlayCanvas.width, y: p.y * overlayCanvas.height }));
-        if (pts.length < 2) return;
-        ctx.globalAlpha = a.resolvido ? 0.4 : 0.92;
-        ctx.strokeStyle = a.cor || '#e53935';
-        ctx.lineWidth = (a.espessura || 3) * renderRatio;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.beginPath();
-        ctx.moveTo(pts[0].x, pts[0].y);
-        pts.slice(1).forEach((p) => ctx.lineTo(p.x, p.y));
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
+      catalogRevisaoDrawAnotacaoOnCtx(ctx, overlayCanvas.width, overlayCanvas.height, renderRatio, a);
     }
     function redrawOverlay() {
       ctx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
@@ -12538,6 +12732,83 @@
           };
           div.appendChild(delBtn);
         }
+        // "Joia"/reação + resposta -- só faz sentido pra correção escrita
+        // (tipo 'texto'); pedido da Raquel pra quem revisa poder
+        // concordar com a correção do colega (👍) ou dar sua própria
+        // opinião (responder), sem precisar ser coordenador/designer.
+        if (a.tipo === 'texto' && (opts.reagirAnotacao || opts.responderAnotacao)) {
+          const reacoesWrap = document.createElement('div');
+          reacoesWrap.style.marginTop = '6px';
+          reacoesWrap.style.display = 'flex';
+          reacoesWrap.style.alignItems = 'center';
+          reacoesWrap.style.gap = '8px';
+          if (opts.reagirAnotacao) {
+            const reagirBtn = document.createElement('button');
+            reagirBtn.className = 'btn-secondary';
+            reagirBtn.textContent = (a.jaReagiu ? '👍 ' : '👍🏻 ') + (a.reacoesCount || 0);
+            reagirBtn.title = a.jaReagiu ? 'Você já deu joia -- clique pra tirar' : 'Dar joia nessa correção';
+            if (a.jaReagiu) reagirBtn.classList.add('active');
+            reagirBtn.onclick = async () => {
+              try {
+                const updated = await opts.reagirAnotacao(a.id);
+                anotacoes = anotacoes.map((x) => (x.id === updated.id ? updated : x));
+                renderSidebarList();
+              } catch (e) { showError(e.message); }
+            };
+            reacoesWrap.appendChild(reagirBtn);
+          }
+          if (opts.responderAnotacao) {
+            const responderBtn = document.createElement('button');
+            responderBtn.className = 'btn-secondary';
+            responderBtn.textContent = '💬 Responder' + ((a.respostas || []).length ? ` (${a.respostas.length})` : '');
+            responderBtn.onclick = () => {
+              const aberto = respostasWrap.hidden === false;
+              respostasWrap.hidden = aberto;
+            };
+            reacoesWrap.appendChild(responderBtn);
+          }
+          div.appendChild(reacoesWrap);
+          const respostasWrap = document.createElement('div');
+          respostasWrap.hidden = true;
+          respostasWrap.style.marginTop = '4px';
+          respostasWrap.style.paddingLeft = '6px';
+          respostasWrap.style.borderLeft = '2px solid var(--border)';
+          (a.respostas || []).forEach((r) => {
+            const respDiv = document.createElement('div');
+            respDiv.style.fontSize = '12px';
+            respDiv.style.marginBottom = '4px';
+            respDiv.innerHTML = `<strong>${escapeHtml(r.autorNome || '')}</strong> <span class="muted">${catalogRevisaoFmtQuando(r.createdAt)}</span><br>${escapeHtml(r.texto)}`;
+            respostasWrap.appendChild(respDiv);
+          });
+          if (opts.responderAnotacao) {
+            const form = document.createElement('div');
+            form.style.display = 'flex';
+            form.style.gap = '4px';
+            form.style.marginTop = '4px';
+            const textarea = document.createElement('textarea');
+            textarea.rows = 2;
+            textarea.style.flex = '1';
+            textarea.style.fontSize = '12px';
+            textarea.placeholder = 'Escreva sua opinião sobre essa correção...';
+            const enviarBtn = document.createElement('button');
+            enviarBtn.className = 'btn-primary';
+            enviarBtn.textContent = 'Enviar';
+            enviarBtn.style.alignSelf = 'flex-end';
+            enviarBtn.onclick = async () => {
+              const texto = textarea.value.trim();
+              if (!texto) return;
+              try {
+                const updated = await opts.responderAnotacao(a.id, texto);
+                anotacoes = anotacoes.map((x) => (x.id === updated.id ? updated : x));
+                renderSidebarList();
+              } catch (e) { showError(e.message); }
+            };
+            form.appendChild(textarea);
+            form.appendChild(enviarBtn);
+            respostasWrap.appendChild(form);
+          }
+          div.appendChild(respostasWrap);
+        }
         list.appendChild(div);
       });
     }
@@ -12547,11 +12818,21 @@
       if (destroyed || drawingPoints || textoFormEl) return;
       try {
         const fresh = await opts.reload();
+        const rotacaoAntes = paginaRotacao();
         session = fresh.session;
         anotacoes = fresh.anotacoes || [];
         podeResolver = !!fresh.podeResolver;
-        redrawOverlay();
-        renderSidebarList();
+        rotateGroupEl.hidden = !(podeResolver && opts.rotacionarPagina);
+        downloadPdfBtn.hidden = !podeResolver;
+        if (paginaRotacao() !== rotacaoAntes) {
+          // Outra pessoa girou essa página enquanto eu estava vendo --
+          // precisa re-renderizar o canvas do PDF inteiro, não só a
+          // camada de marcação (ver comentário em renderPage).
+          await renderPage();
+        } else {
+          redrawOverlay();
+          renderSidebarList();
+        }
       } catch (e) { /* ignora falha pontual de polling */ }
     }
     pollTimer = setInterval(pollOnce, 5000);
@@ -12587,6 +12868,9 @@
         createAnotacao: (payload) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes`, { method: 'POST', body: JSON.stringify(payload) }),
         deleteAnotacao: (anotacaoId, authorToken) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes/${anotacaoId}`, { method: 'DELETE', body: JSON.stringify({ authorToken }) }),
         resolverAnotacao: (anotacaoId, resolvido) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes/${anotacaoId}/resolver`, { method: 'PUT', body: JSON.stringify({ resolvido }) }).then((r) => r.anotacao),
+        reagirAnotacao: (anotacaoId) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes/${anotacaoId}/reagir`, { method: 'POST' }).then((r) => r.anotacao),
+        responderAnotacao: (anotacaoId, texto) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes/${anotacaoId}/respostas`, { method: 'POST', body: JSON.stringify({ texto }) }).then((r) => r.anotacao),
+        rotacionarPagina: (pagina, rotation) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/paginas/${pagina}/rotacao`, { method: 'PUT', body: JSON.stringify({ rotation }) }).then((r) => r.session),
         reload: () => api('/api/produtos/catalogo-revisao-sessoes/' + sessaoId),
         onClose: () => { $('#catalogRevisaoViewerOverlay').hidden = true; }
       });
@@ -12633,7 +12917,24 @@
           { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ authorToken }) }
         ),
         resolverAnotacao: null,
-        reload: () => catalogRevisaoPublicFetch(`/api/produtos/catalogo-revisao-sessoes/public/${encodeURIComponent(shareToken)}`),
+        reagirAnotacao: (anotacaoId) => catalogRevisaoPublicFetch(
+          `/api/produtos/catalogo-revisao-sessoes/public/${encodeURIComponent(shareToken)}/anotacoes/${anotacaoId}/reagir`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nome: catalogRevisaoPublicNome, setor: catalogRevisaoPublicSetor }) }
+        ).then((r) => r.anotacao),
+        responderAnotacao: (anotacaoId, texto) => catalogRevisaoPublicFetch(
+          `/api/produtos/catalogo-revisao-sessoes/public/${encodeURIComponent(shareToken)}/anotacoes/${anotacaoId}/respostas`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nome: catalogRevisaoPublicNome, setor: catalogRevisaoPublicSetor, texto }) }
+        ).then((r) => r.anotacao),
+        // Girar página fica restrito a quem tem login (ver backend,
+        // requireCatalogRevisaoResolver) -- quem entra pelo link externo
+        // só visualiza a rotação já definida, não pode mudar.
+        rotacionarPagina: null,
+        // `nome`/`setor` vão na query string aqui (não dá pra mandar corpo
+        // num GET) só pra calcular `jaReagiu` de quem está vendo (ver
+        // backend) -- em nenhum outro lugar isso funciona como
+        // autenticação de verdade, é só pra saber se ESTA pessoa já deu
+        // joia nessa marcação.
+        reload: () => catalogRevisaoPublicFetch(`/api/produtos/catalogo-revisao-sessoes/public/${encodeURIComponent(shareToken)}?nome=${encodeURIComponent(catalogRevisaoPublicNome)}&setor=${encodeURIComponent(catalogRevisaoPublicSetor)}`),
         onClose: null
       });
     };

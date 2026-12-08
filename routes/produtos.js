@@ -1083,7 +1083,16 @@ function serializeCatalogRevisaoSessao(s) {
     arquivo: s.arquivo || null,
     createdAt: s.createdAt,
     createdByName: s.createdByName,
-    updatedAt: s.updatedAt
+    updatedAt: s.updatedAt,
+    // Rotação por página ({ [numeroDaPagina]: 0|90|180|270 }), pedido da
+    // Raquel pra corrigir página que veio de lado/invertida no PDF
+    // original. É do DOCUMENTO (vale pra todo mundo que abrir essa
+    // sessão), não uma preferência pessoal de quem está vendo -- por
+    // isso só quem pode "resolver" (Coordenador(a)/Designer/admin, ver
+    // canResolveCatalogRevisao) pode mudar, e TODAS as marcações
+    // daquela página (normalizadas em relação ao canvas já rotacionado)
+    // continuam alinhadas porque todo mundo sempre vê a mesma rotação.
+    rotations: s.rotations || {}
   };
 }
 
@@ -1169,6 +1178,26 @@ router.post('/catalogo-revisao-sessoes/:id/arquivo', requireAuth, requireProduto
   res.json({ session: serializeCatalogRevisaoSessao(db.get('catalogRevisaoSessoes').find({ id: req.params.id }).value()) });
 });
 
+// Gira uma página específica do catálogo (0/90/180/270) -- só
+// Coordenador(a)/Designer/admin, porque é um ajuste do DOCUMENTO, não uma
+// preferência pessoal de quem está vendo (ver comentário em
+// serializeCatalogRevisaoSessao acima). Vale pra todo mundo, inclusive
+// quem acessa pelo link externo (que só enxerga, não pode girar).
+router.put('/catalogo-revisao-sessoes/:id/paginas/:page/rotacao', requireAuth, requireCatalogRevisaoResolver, (req, res) => {
+  const session = db.get('catalogRevisaoSessoes').find({ id: req.params.id }).value();
+  if (!session) return res.status(404).json({ error: 'Sessão de revisão não encontrada.' });
+  const page = Number(req.params.page);
+  if (!Number.isInteger(page) || page < 1 || (session.arquivo && page > session.arquivo.pageCount)) {
+    return res.status(400).json({ error: 'Página inválida.' });
+  }
+  const rotation = Number((req.body || {}).rotation);
+  if (![0, 90, 180, 270].includes(rotation)) return res.status(400).json({ error: 'Rotação inválida.' });
+  const rotations = Object.assign({}, session.rotations || {});
+  rotations[String(page)] = rotation;
+  db.get('catalogRevisaoSessoes').find({ id: req.params.id }).assign({ rotations, updatedAt: new Date().toISOString() }).write();
+  res.json({ session: serializeCatalogRevisaoSessao(db.get('catalogRevisaoSessoes').find({ id: req.params.id }).value()) });
+});
+
 // Gera (ou devolve, se já existir) o link externo de edição dessa sessão
 // -- sempre modo 'edicao' (não existe modo leitura aqui, ver comentário
 // grande acima).
@@ -1179,7 +1208,12 @@ router.post('/catalogo-revisao-sessoes/:id/link', requireAuth, requireProdutosEd
   res.json({ token });
 });
 
-function serializeCatalogRevisaoAnotacao(a) {
+// `viewerKey` identifica quem está vendo (pra saber se ESSA pessoa já deu
+// "joia" -- "jaReagiu"). Autenticado: `u:<userId>`. Link externo (sem
+// login): `v:<nome>|<setor>` (não é um identificador forte, mas é o mesmo
+// usado pra registrar quem corrigiu -- não existe login no link externo).
+function serializeCatalogRevisaoAnotacao(a, viewerKey) {
+  const reacoes = a.reacoes || [];
   return {
     id: a.id,
     sessaoId: a.sessaoId,
@@ -1195,7 +1229,10 @@ function serializeCatalogRevisaoAnotacao(a) {
     createdAt: a.createdAt,
     resolvido: !!a.resolvido,
     resolvidoEm: a.resolvidoEm || null,
-    resolvidoPorNome: a.resolvidoPorNome || null
+    resolvidoPorNome: a.resolvidoPorNome || null,
+    reacoesCount: reacoes.length,
+    jaReagiu: viewerKey ? reacoes.some((r) => r.viewerKey === viewerKey) : false,
+    respostas: (a.respostas || []).map((r) => ({ id: r.id, texto: r.texto, autorNome: r.autorNome, createdAt: r.createdAt }))
   };
 }
 
@@ -1232,7 +1269,8 @@ function validAnotacaoBody(b, existingSession) {
 router.get('/catalogo-revisao-sessoes/:id', requireAuth, (req, res) => {
   const session = db.get('catalogRevisaoSessoes').find({ id: req.params.id }).value();
   if (!session) return res.status(404).json({ error: 'Sessão de revisão não encontrada.' });
-  const anotacoes = db.get('catalogRevisaoAnotacoes').filter({ sessaoId: req.params.id }).value().map(serializeCatalogRevisaoAnotacao);
+  const viewerKey = `u:${req.user.id}`;
+  const anotacoes = db.get('catalogRevisaoAnotacoes').filter({ sessaoId: req.params.id }).value().map((a) => serializeCatalogRevisaoAnotacao(a, viewerKey));
   res.json({ session: serializeCatalogRevisaoSessao(session), anotacoes, podeResolver: canResolveCatalogRevisao(req) });
 });
 
@@ -1252,10 +1290,12 @@ router.post('/catalogo-revisao-sessoes/:id/anotacoes', requireAuth, (req, res) =
     resolvido: false,
     resolvidoEm: null,
     resolvidoPorNome: null,
-    resolvidoPorUserId: null
+    resolvidoPorUserId: null,
+    reacoes: [],
+    respostas: []
   }, out);
   db.get('catalogRevisaoAnotacoes').push(anotacao).write();
-  res.json({ anotacao: serializeCatalogRevisaoAnotacao(anotacao), authorToken });
+  res.json({ anotacao: serializeCatalogRevisaoAnotacao(anotacao, `u:${req.user.id}`), authorToken });
 });
 
 // Exclusão da PRÓPRIA marcação, só enquanto quem marcou ainda está com a
@@ -1285,7 +1325,52 @@ router.put('/catalogo-revisao-sessoes/:id/anotacoes/:anotacaoId/resolver', requi
     : { resolvido: false, resolvidoEm: null, resolvidoPorNome: null, resolvidoPorUserId: null };
   db.get('catalogRevisaoAnotacoes').find({ id: req.params.anotacaoId }).assign(updates).write();
   logAudit({ user: req.user, entityType: 'catalogoRevisaoAnotacao', entityId: anotacao.id, entityLabel: `página ${anotacao.page}`, action: resolvido ? 'resolver' : 'reabrir' });
-  res.json({ anotacao: serializeCatalogRevisaoAnotacao(db.get('catalogRevisaoAnotacoes').find({ id: req.params.anotacaoId }).value()) });
+  res.json({ anotacao: serializeCatalogRevisaoAnotacao(db.get('catalogRevisaoAnotacoes').find({ id: req.params.anotacaoId }).value(), `u:${req.user.id}`) });
+});
+
+// "Joia"/reação (só pra marcação do tipo 'texto') -- qualquer um que esteja
+// vendo (autenticado OU visitante do link externo) pode dar ou tirar a
+// própria reação; não precisa ser coordenador/designer, é só um "concordo"
+// informal entre quem está revisando. Um viewerKey só pode reagir 1 vez por
+// marcação (toggle).
+function toggleReacaoAnotacao(req, res, { anotacaoId, sessaoId, viewerKey, viewerNome }) {
+  const anotacao = db.get('catalogRevisaoAnotacoes').find({ id: anotacaoId, sessaoId }).value();
+  if (!anotacao) return res.status(404).json({ error: 'Marcação não encontrada.' });
+  if (anotacao.tipo !== 'texto') return res.status(400).json({ error: 'Só é possível reagir a marcações de texto (correções escritas).' });
+  const reacoes = anotacao.reacoes || [];
+  const idx = reacoes.findIndex((r) => r.viewerKey === viewerKey);
+  let novasReacoes;
+  if (idx >= 0) {
+    novasReacoes = reacoes.slice(0, idx).concat(reacoes.slice(idx + 1));
+  } else {
+    novasReacoes = reacoes.concat([{ viewerKey, viewerNome, createdAt: new Date().toISOString() }]);
+  }
+  db.get('catalogRevisaoAnotacoes').find({ id: anotacaoId }).assign({ reacoes: novasReacoes }).write();
+  res.json({ anotacao: serializeCatalogRevisaoAnotacao(db.get('catalogRevisaoAnotacoes').find({ id: anotacaoId }).value(), viewerKey) });
+}
+
+// Resposta/comentário (só pra marcação do tipo 'texto') -- quem quiser dar
+// sua opinião sobre a correção do colega, sem precisar ser
+// coordenador/designer. Nunca apaga nem edita a marcação original, só
+// acrescenta na lista `respostas`.
+function addRespostaAnotacao(req, res, { anotacaoId, sessaoId, viewerKey, autorNome, texto }) {
+  const anotacao = db.get('catalogRevisaoAnotacoes').find({ id: anotacaoId, sessaoId }).value();
+  if (!anotacao) return res.status(404).json({ error: 'Marcação não encontrada.' });
+  if (anotacao.tipo !== 'texto') return res.status(400).json({ error: 'Só é possível responder a marcações de texto (correções escritas).' });
+  const textoTrim = str(texto).slice(0, 1000);
+  if (!textoTrim) return res.status(400).json({ error: 'Escreva algo antes de responder.' });
+  const resposta = { id: nanoid(), texto: textoTrim, autorNome, createdAt: new Date().toISOString() };
+  const respostas = (anotacao.respostas || []).concat([resposta]);
+  db.get('catalogRevisaoAnotacoes').find({ id: anotacaoId }).assign({ respostas }).write();
+  res.json({ anotacao: serializeCatalogRevisaoAnotacao(db.get('catalogRevisaoAnotacoes').find({ id: anotacaoId }).value(), viewerKey) });
+}
+
+router.post('/catalogo-revisao-sessoes/:id/anotacoes/:anotacaoId/reagir', requireAuth, (req, res) => {
+  toggleReacaoAnotacao(req, res, { anotacaoId: req.params.anotacaoId, sessaoId: req.params.id, viewerKey: `u:${req.user.id}`, viewerNome: req.user.name });
+});
+
+router.post('/catalogo-revisao-sessoes/:id/anotacoes/:anotacaoId/respostas', requireAuth, (req, res) => {
+  addRespostaAnotacao(req, res, { anotacaoId: req.params.anotacaoId, sessaoId: req.params.id, viewerKey: `u:${req.user.id}`, autorNome: req.user.name, texto: (req.body || {}).texto });
 });
 
 // ---- Acesso público (link externo, sem login, ver utils/shareLinks.js) ----
@@ -1295,7 +1380,14 @@ router.get('/catalogo-revisao-sessoes/public/:token', (req, res) => {
   if (!link || link.resource !== 'catalogRevisao') return res.status(404).json({ error: 'Link inválido ou desativado.' });
   const session = db.get('catalogRevisaoSessoes').find({ id: link.scopeKey }).value();
   if (!session) return res.status(404).json({ error: 'Link inválido ou desativado.' });
-  const anotacoes = db.get('catalogRevisaoAnotacoes').filter({ sessaoId: session.id }).value().map(serializeCatalogRevisaoAnotacao);
+  // `nome`/`setor` vêm por query string aqui (GET não tem corpo) -- só pra
+  // calcular `jaReagiu` de quem está vendo; quem não mandar esses dois
+  // simplesmente nunca vê a própria reação marcada (não impede nada, só não
+  // sabe dizer "você já reagiu" sem saber quem é "você").
+  const qNome = str(req.query.nome);
+  const qSetor = str(req.query.setor);
+  const viewerKey = (qNome && qSetor) ? `v:${qNome}|${qSetor}` : null;
+  const anotacoes = db.get('catalogRevisaoAnotacoes').filter({ sessaoId: session.id }).value().map((a) => serializeCatalogRevisaoAnotacao(a, viewerKey));
   res.json({ session: serializeCatalogRevisaoSessao(session), mode: link.mode || 'edicao', anotacoes });
 });
 
@@ -1323,11 +1415,13 @@ router.post('/catalogo-revisao-sessoes/public/:token/anotacoes', (req, res) => {
     resolvido: false,
     resolvidoEm: null,
     resolvidoPorNome: null,
-    resolvidoPorUserId: null
+    resolvidoPorUserId: null,
+    reacoes: [],
+    respostas: []
   }, out);
   db.get('catalogRevisaoAnotacoes').push(anotacao).write();
   logAudit({ user: { id: null, name: `${nomeTrim} (${setorTrim}) -- via link externo` }, entityType: 'catalogoRevisaoAnotacao', entityId: anotacao.id, entityLabel: `página ${anotacao.page}`, action: 'create', details: 'Marcação criada por visitante via link externo.' });
-  res.json({ anotacao: serializeCatalogRevisaoAnotacao(anotacao), authorToken });
+  res.json({ anotacao: serializeCatalogRevisaoAnotacao(anotacao, `v:${nomeTrim}|${setorTrim}`), authorToken });
 });
 
 router.delete('/catalogo-revisao-sessoes/public/:token/anotacoes/:anotacaoId', (req, res) => {
@@ -1344,6 +1438,40 @@ router.delete('/catalogo-revisao-sessoes/public/:token/anotacoes/:anotacaoId', (
   db.get('catalogRevisaoAnotacoes').remove({ id: req.params.anotacaoId }).write();
   logAudit({ user: { id: null, name: anotacao.autorNome }, entityType: 'catalogoRevisaoAnotacao', entityId: anotacao.id, entityLabel: `página ${anotacao.page}`, action: 'excluir', details: 'Marcação excluída por visitante via link externo.' });
   res.json({ ok: true });
+});
+
+// "Joia" e resposta no link externo (visitante, sem login) -- mesma regra
+// de identidade usada pra registrar quem corrigiu: nome+setor mandados no
+// corpo da requisição (não existe sessão/login aqui pra saber quem é quem).
+router.post('/catalogo-revisao-sessoes/public/:token/anotacoes/:anotacaoId/reagir', (req, res) => {
+  const link = shareLinks.findByToken(req.params.token);
+  if (!link || link.resource !== 'catalogRevisao') return res.status(404).json({ error: 'Link inválido ou desativado.' });
+  if (link.mode !== 'edicao') return res.status(403).json({ error: 'Este link não permite marcar correções.' });
+  const nomeTrim = str((req.body || {}).nome);
+  const setorTrim = str((req.body || {}).setor);
+  if (!nomeTrim || !setorTrim) return res.status(400).json({ error: 'Informe seu nome e seu setor antes de reagir.' });
+  toggleReacaoAnotacao(req, res, {
+    anotacaoId: req.params.anotacaoId,
+    sessaoId: link.scopeKey,
+    viewerKey: `v:${nomeTrim}|${setorTrim}`,
+    viewerNome: `${nomeTrim} (${setorTrim}) -- via link externo`
+  });
+});
+
+router.post('/catalogo-revisao-sessoes/public/:token/anotacoes/:anotacaoId/respostas', (req, res) => {
+  const link = shareLinks.findByToken(req.params.token);
+  if (!link || link.resource !== 'catalogRevisao') return res.status(404).json({ error: 'Link inválido ou desativado.' });
+  if (link.mode !== 'edicao') return res.status(403).json({ error: 'Este link não permite marcar correções.' });
+  const nomeTrim = str((req.body || {}).nome);
+  const setorTrim = str((req.body || {}).setor);
+  if (!nomeTrim || !setorTrim) return res.status(400).json({ error: 'Informe seu nome e seu setor antes de responder.' });
+  addRespostaAnotacao(req, res, {
+    anotacaoId: req.params.anotacaoId,
+    sessaoId: link.scopeKey,
+    viewerKey: `v:${nomeTrim}|${setorTrim}`,
+    autorNome: `${nomeTrim} (${setorTrim}) -- via link externo`,
+    texto: (req.body || {}).texto
+  });
 });
 
 module.exports = router;

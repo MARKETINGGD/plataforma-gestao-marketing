@@ -12124,6 +12124,15 @@
     let cor = CATALOG_REVISAO_CORES[0];
     let espessura = 3;
     let mostrarResolvidas = true;
+    // Pedido da Raquel: zoom pra ver detalhe e pra ver a página inteira de
+    // uma vez. zoomFactor é relativo ao encaixe automático na largura
+    // disponível (100% = o "ajustar à tela" de sempre); zoom some ao trocar
+    // de marca/sessão mas persiste ao trocar de página, do jeito que faz
+    // mais sentido pra revisar várias páginas seguidas no mesmo nível.
+    let zoomFactor = 1;
+    const CRV_ZOOM_MIN = 0.25;
+    const CRV_ZOOM_MAX = 4;
+    const CRV_ZOOM_STEP = 1.2;
     let pdfDoc = null;
     let pollTimer = null;
     let destroyed = false;
@@ -12157,6 +12166,15 @@
               <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:400;text-transform:none;letter-spacing:0;">
                 <input type="checkbox" id="crvMostrarResolvidas" checked> Mostrar já resolvidas
               </label>
+            </div>
+            <div class="catalog-revisao-tool-group">
+              <label>Zoom</label>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" class="btn-secondary" id="crvZoomOut" title="Diminuir zoom">➖</button>
+                <span id="crvZoomLabel" style="min-width:44px;text-align:center;font-size:12.5px;">100%</span>
+                <button type="button" class="btn-secondary" id="crvZoomIn" title="Aumentar zoom">➕</button>
+              </div>
+              <button type="button" class="btn-secondary" id="crvZoomFit" style="margin-top:2px;">Ajustar à tela</button>
             </div>
           </div>
           <div class="catalog-revisao-canvas-wrap" id="crvCanvasWrap">
@@ -12212,6 +12230,19 @@
     rootEl.querySelector('#crvMostrarResolvidas').onchange = (e) => { mostrarResolvidas = e.target.checked; redrawOverlay(); renderSidebarList(); };
     if (opts.onClose) rootEl.querySelector('#crvCloseBtn').onclick = () => { destroy(); opts.onClose(); };
 
+    // ---- zoom (ver detalhe / ver a página inteira) ----
+    const zoomLabelEl = rootEl.querySelector('#crvZoomLabel');
+    function updateZoomLabel() { zoomLabelEl.textContent = Math.round(zoomFactor * 100) + '%'; }
+    function setZoom(novoZoom) {
+      zoomFactor = Math.min(CRV_ZOOM_MAX, Math.max(CRV_ZOOM_MIN, novoZoom));
+      updateZoomLabel();
+      renderPage();
+    }
+    rootEl.querySelector('#crvZoomIn').onclick = () => setZoom(zoomFactor * CRV_ZOOM_STEP);
+    rootEl.querySelector('#crvZoomOut').onclick = () => setZoom(zoomFactor / CRV_ZOOM_STEP);
+    rootEl.querySelector('#crvZoomFit').onclick = () => setZoom(1);
+    updateZoomLabel();
+
     // ---- renderização da página do PDF ----
     async function loadPdfDoc() {
       await ensureCatalogRevisaoPdfJsLoaded();
@@ -12221,7 +12252,12 @@
       const pdfPage = await pdfDoc.getPage(page);
       const wrapWidth = Math.max(280, rootEl.querySelector('#crvCanvasWrap').clientWidth - 40);
       const baseViewport = pdfPage.getViewport({ scale: 1 });
-      const scale = Math.max(0.1, wrapWidth / baseViewport.width);
+      // Em cima do encaixe automático na largura disponível entra o zoom
+      // manual (zoomFactor, 100% = esse encaixe automático) -- pedido da
+      // Raquel pra poder tanto ver detalhe quanto ver a página inteira de
+      // uma vez.
+      const fitScale = Math.max(0.1, wrapWidth / baseViewport.width);
+      const scale = Math.max(0.05, fitScale * zoomFactor);
       const viewport = pdfPage.getViewport({ scale });
       pdfCanvas.width = overlayCanvas.width = Math.ceil(viewport.width);
       pdfCanvas.height = overlayCanvas.height = Math.ceil(viewport.height);

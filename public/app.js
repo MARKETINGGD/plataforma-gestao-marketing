@@ -12138,6 +12138,20 @@
     let destroyed = false;
     let drawingPoints = null; // pontos em px do canvas, convertidos só ao salvar
     let savingAnotacao = false;
+    // Pedido da Raquel: a imagem do catálogo tem que aparecer sempre em
+    // alta, igual ao arquivo original, nunca "perder qualidade". O canvas
+    // do PDF é renderizado na resolução FÍSICA de tela (width/height reais
+    // em pixels, considerando devicePixelRatio -- retina/4K etc.), e só
+    // depois exibido no tamanho visual de sempre via CSS. canvasCssW/H
+    // guardam esse tamanho visual (em pixels de CSS), usado só pra
+    // posicionar a caixinha de texto (elemento HTML, não canvas). dpr é
+    // usado só pra escalar as CONSTANTES de desenho das marcações (fonte,
+    // espessura, preenchimentos) -- a conversão normalizada (0-1) das
+    // marcações já é proporcional ao tamanho real do canvas e não precisa
+    // de nenhum ajuste.
+    let dpr = window.devicePixelRatio || 1;
+    let canvasCssW = 0;
+    let canvasCssH = 0;
 
     rootEl.innerHTML = `
       <div class="catalog-revisao-viewer">
@@ -12259,12 +12273,25 @@
       const fitScale = Math.max(0.1, wrapWidth / baseViewport.width);
       const scale = Math.max(0.05, fitScale * zoomFactor);
       const viewport = pdfPage.getViewport({ scale });
-      pdfCanvas.width = overlayCanvas.width = Math.ceil(viewport.width);
-      pdfCanvas.height = overlayCanvas.height = Math.ceil(viewport.height);
-      stage.style.width = pdfCanvas.width + 'px';
-      stage.style.height = pdfCanvas.height + 'px';
+      // Renderiza na resolução FÍSICA da tela (scale * devicePixelRatio),
+      // não só na resolução "CSS" -- senão a imagem do catálogo fica
+      // borrada/em baixa qualidade em telas retina/4K, mesmo exibida no
+      // mesmo tamanho visual de sempre (nunca deve perder qualidade em
+      // relação ao arquivo original).
+      dpr = window.devicePixelRatio || 1;
+      const renderViewport = pdfPage.getViewport({ scale: scale * dpr });
+      canvasCssW = Math.ceil(viewport.width);
+      canvasCssH = Math.ceil(viewport.height);
+      pdfCanvas.width = overlayCanvas.width = Math.ceil(renderViewport.width);
+      pdfCanvas.height = overlayCanvas.height = Math.ceil(renderViewport.height);
+      stage.style.width = canvasCssW + 'px';
+      stage.style.height = canvasCssH + 'px';
+      pdfCanvas.style.width = canvasCssW + 'px';
+      pdfCanvas.style.height = canvasCssH + 'px';
+      overlayCanvas.style.width = canvasCssW + 'px';
+      overlayCanvas.style.height = canvasCssH + 'px';
       const pdfCtx = pdfCanvas.getContext('2d');
-      await pdfPage.render({ canvasContext: pdfCtx, viewport }).promise;
+      await pdfPage.render({ canvasContext: pdfCtx, viewport: renderViewport }).promise;
       rootEl.querySelector('#crvPageLabel').textContent = `Página ${page} de ${session.arquivo.pageCount}`;
       rootEl.querySelector('#crvPrevPage').disabled = page <= 1;
       rootEl.querySelector('#crvNextPage').disabled = page >= session.arquivo.pageCount;
@@ -12292,28 +12319,32 @@
     function drawAnotacao(a) {
       if (a.tipo === 'texto') {
         const x = a.x * overlayCanvas.width, y = a.y * overlayCanvas.height;
-        ctx.font = '12.5px Arial, sans-serif';
-        const lines = wrapTextoLines(a.texto, 190);
-        const lineH = 16;
-        const boxW = 206, boxH = lines.length * lineH + 22;
+        // As constantes abaixo são tamanhos "visuais" (equivalentes a CSS
+        // px) -- multiplica por dpr pra desenhar na resolução física real
+        // do canvas (ver renderPage), senão a marcação fica minúscula em
+        // telas retina/4K depois do ajuste de qualidade da imagem.
+        ctx.font = `${12.5 * dpr}px Arial, sans-serif`;
+        const lines = wrapTextoLines(a.texto, 190 * dpr);
+        const lineH = 16 * dpr;
+        const boxW = 206 * dpr, boxH = lines.length * lineH + 22 * dpr;
         ctx.globalAlpha = a.resolvido ? 0.5 : 0.96;
         ctx.fillStyle = '#fff9c4';
         ctx.strokeStyle = a.cor || '#e53935';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2 * dpr;
         ctx.beginPath();
-        if (ctx.roundRect) ctx.roundRect(x, y, boxW, boxH, 6); else ctx.rect(x, y, boxW, boxH);
+        if (ctx.roundRect) ctx.roundRect(x, y, boxW, boxH, 6 * dpr); else ctx.rect(x, y, boxW, boxH);
         ctx.fill(); ctx.stroke();
         ctx.fillStyle = '#333';
-        ctx.fillText(a.autorNome || '', x + 8, y + 14);
-        lines.forEach((ln, i) => ctx.fillText(ln, x + 8, y + 30 + i * lineH));
-        if (a.resolvido) { ctx.fillStyle = '#2e7d32'; ctx.font = 'bold 13px Arial'; ctx.fillText('✓ feita', x + boxW - 48, y + 14); }
+        ctx.fillText(a.autorNome || '', x + 8 * dpr, y + 14 * dpr);
+        lines.forEach((ln, i) => ctx.fillText(ln, x + 8 * dpr, y + 30 * dpr + i * lineH));
+        if (a.resolvido) { ctx.fillStyle = '#2e7d32'; ctx.font = `bold ${13 * dpr}px Arial`; ctx.fillText('✓ feita', x + boxW - 48 * dpr, y + 14 * dpr); }
         ctx.globalAlpha = 1;
       } else {
         const pts = (a.pontos || []).map((p) => ({ x: p.x * overlayCanvas.width, y: p.y * overlayCanvas.height }));
         if (pts.length < 2) return;
         ctx.globalAlpha = a.resolvido ? 0.4 : 0.92;
         ctx.strokeStyle = a.cor || '#e53935';
-        ctx.lineWidth = a.espessura || 3;
+        ctx.lineWidth = (a.espessura || 3) * dpr;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.beginPath();
@@ -12329,7 +12360,7 @@
       if (drawingPoints && drawingPoints.length >= 1) {
         ctx.globalAlpha = 0.9;
         ctx.strokeStyle = cor;
-        ctx.lineWidth = espessura;
+        ctx.lineWidth = espessura * dpr;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.beginPath();

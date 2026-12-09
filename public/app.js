@@ -12834,19 +12834,44 @@
             respostasWrap.appendChild(respDiv);
           });
           if (opts.responderAnotacao) {
+            // Bug real reportado pela Raquel (vídeo): textarea + botão lado
+            // a lado num flex row, botão com .btn-primary (width:100%,
+            // pensado pro botão sozinho da tela de login) -- dentro do
+            // flex isso fazia o botão tentar ocupar a linha inteira,
+            // espremendo o textarea (flex:1) pra uma faixa de poucos
+            // pixels, praticamente sumindo ("não aparece a caixinha").
+            // Mesmo bug já corrigido uma vez no campo de mensagem do Chat
+            // (21ª rodada, ver `.chat-input-row button` em style.css).
+            // Em vez de só remendar o flex, aqui a caixinha de resposta
+            // passa a ter EXATAMENTE o mesmo tamanho/estilo da caixinha de
+            // comentário original (ver textoFormEl acima: width:200px,
+            // rows=3, mesma fonte/borda/padding), com o botão numa linha
+            // própria embaixo -- pedido dela: "deve ser do mesmo tamanho
+            // da caixinha de comentario, se n fica confuso".
             const form = document.createElement('div');
-            form.style.display = 'flex';
-            form.style.gap = '4px';
             form.style.marginTop = '4px';
             const textarea = document.createElement('textarea');
-            textarea.rows = 2;
-            textarea.style.flex = '1';
-            textarea.style.fontSize = '12px';
+            textarea.rows = 3;
+            textarea.style.display = 'block';
+            textarea.style.width = '200px';
+            textarea.style.fontSize = '12.5px';
+            textarea.style.fontFamily = 'inherit';
+            textarea.style.border = '1px solid var(--border)';
+            textarea.style.borderRadius = '4px';
+            textarea.style.padding = '4px';
             textarea.placeholder = 'Escreva sua opinião sobre essa correção...';
+            const btnRow = document.createElement('div');
+            btnRow.style.display = 'flex';
+            btnRow.style.gap = '6px';
+            btnRow.style.marginTop = '4px';
             const enviarBtn = document.createElement('button');
+            enviarBtn.type = 'button';
             enviarBtn.className = 'btn-primary';
             enviarBtn.textContent = 'Enviar';
-            enviarBtn.style.alignSelf = 'flex-end';
+            enviarBtn.style.padding = '4px 8px';
+            enviarBtn.style.fontSize = '12px';
+            enviarBtn.style.width = 'auto';
+            enviarBtn.style.flex = '0 0 auto';
             enviarBtn.onclick = async () => {
               const texto = textarea.value.trim();
               if (!texto) return;
@@ -12857,7 +12882,8 @@
               } catch (e) { showError(e.message); }
             };
             form.appendChild(textarea);
-            form.appendChild(enviarBtn);
+            btnRow.appendChild(enviarBtn);
+            form.appendChild(btnRow);
             respostasWrap.appendChild(form);
           }
           div.appendChild(respostasWrap);

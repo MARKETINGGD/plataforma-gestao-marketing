@@ -198,6 +198,14 @@ require('./utils/migrateAcoesSazonaisHistorico129').migrateAcoesSazonaisHistoric
 // utils/migrateBudgetGhelplusReconciliacao130.js).
 require('./utils/migrateBudgetGhelplusReconciliacao130').migrateBudgetGhelplusReconciliacao130();
 
+// 158ª rodada (continuação): migração única (idempotente) que cria a
+// planilha de revisão automática pras sessões de "Revisão com Marcação"
+// que já existiam antes dessa funcionalidade existir (ver
+// utils/migrarPlanilhasRevisaoAutomaticas.js). Pedido da Raquel depois de
+// constatar que uma sessão antiga não tinha planilha: "2, sim, faça
+// isso".
+require('./utils/migrarPlanilhasRevisaoAutomaticas').migrarPlanilhasRevisaoAutomaticas();
+
 // 67ª rodada: mesma ideia, agora pra LinkedIn -- checa a cada 2 minutos se
 // tem post de LinkedIn com a data/hora batendo e conta conectada (ver
 // utils/linkedinPublisher.js). Ainda sem nenhum teste real -- depende da

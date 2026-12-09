@@ -14,6 +14,8 @@ const router = express.Router();
 const RESOURCE_LABEL_PT = {
   budget: 'Budget',
   feiras: 'Feiras',
+  // rodada "Feiras e Eventos"
+  eventos: 'Eventos',
   brindes: 'Brindes',
   // 88ª rodada
   brindesSaidas: 'Registro de Saídas',

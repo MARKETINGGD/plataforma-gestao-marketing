@@ -1102,6 +1102,7 @@
   }
   setupPublicLinkPanel({ prefix: 'budget', apiBase: '/api/budget', getKey: () => currentBudgetBrand, keyParamName: 'brand' });
   setupPublicLinkPanel({ prefix: 'feiras', apiBase: '/api/feiras', getKey: () => feirasBrandFilter, keyParamName: 'key' });
+  setupPublicLinkPanel({ prefix: 'eventos', apiBase: '/api/eventos', getKey: () => eventosBrandFilter, keyParamName: 'key' });
   setupPublicLinkPanel({ prefix: 'campanhaCooperada', apiBase: '/api/campanha-cooperada', getKey: () => campanhaCooperadaBrandFilter, keyParamName: 'key' });
   // 108ª rodada: Ausências não tem escopo por marca/pessoa (o calendário é
   // sempre de toda a equipe) -- `getKey` fixo só pra satisfazer a
@@ -1327,9 +1328,18 @@
     // marcado como ativo (senão pareceria que nada da barra está selecionado).
     // 76ª rodada: Feiras entrou como 3º item deste submenu (antes era um
     // botão solto) -- mesmo padrão de ativar o pai + reabrir o submenu.
-    if (id === 'navBudgetDebacco' || id === 'navBudgetGhelplus' || id === 'navFeiras') {
+    if (id === 'navBudgetDebacco' || id === 'navBudgetGhelplus') {
       $('#navBudgetParent').classList.add('active');
       $('#navBudgetSubmenu').hidden = false;
+    }
+    // Feiras e Eventos (rodada "Feiras e Eventos", pedido da Raquel: "crtie
+    // um menu chamado feiras e eventos dentro um sub menus: feiras eventos")
+    // -- Feiras saiu do submenu do Budget (onde entrou na 76ª rodada) e virou,
+    // junto com Eventos (módulo novo), um grupo próprio -- mesmo padrão do
+    // Budget/Produtos acima.
+    if (id === 'navFeiras' || id === 'navEventos') {
+      $('#navFeirasEventosParent').classList.add('active');
+      $('#navFeirasEventosSubmenu').hidden = false;
     }
     // Pagamentos (100ª rodada) -- mesmo padrão do Budget acima.
     if (id === 'navAssinaturas' || id === 'navPagamentosControle' || id === 'navTerceirizados') {
@@ -1511,7 +1521,7 @@
   // endpoint público daquele recurso específico (cada um serializa do seu
   // jeito). A tabela é montada na hora, já que cada recurso tem colunas
   // diferentes.
-  const SHARE_RESOURCE_API_PATH = { budget: 'budget', feiras: 'feiras', brindes: 'brindes', brindesSaidas: 'brindes/log', campanhaCooperada: 'campanha-cooperada', expositoresEstoque: 'expositores/estoque', expositoresTotalMensal: 'expositores/lancamentos-mensais/total-mensal', concorrencia: 'produtos/concorrencia', concorrenciaItem: 'produtos/concorrencia-item', ausencias: 'ausencias', trafegoPago: 'trafego-pago', acoesSazonais: 'acoes-sazonais', lancamentos: 'produtos/lancamentos', catalogRevisao: 'produtos/catalogo-revisao-sessoes' };
+  const SHARE_RESOURCE_API_PATH = { budget: 'budget', feiras: 'feiras', eventos: 'eventos', brindes: 'brindes', brindesSaidas: 'brindes/log', campanhaCooperada: 'campanha-cooperada', expositoresEstoque: 'expositores/estoque', expositoresTotalMensal: 'expositores/lancamentos-mensais/total-mensal', concorrencia: 'produtos/concorrencia', concorrenciaItem: 'produtos/concorrencia-item', ausencias: 'ausencias', trafegoPago: 'trafego-pago', acoesSazonais: 'acoes-sazonais', lancamentos: 'produtos/lancamentos', catalogRevisao: 'produtos/catalogo-revisao-sessoes' };
   function publicTableHtml(headers, rows) {
     return `<table class="data-table"><thead><tr>${headers.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${
       rows.map((r) => `<tr>${r.map((c) => `<td>${c === null || c === undefined ? '' : c}</td>`).join('')}</tr>`).join('')
@@ -1713,6 +1723,14 @@
       html = feiras.map((f) => {
         const itemRows = (f.itens || []).map((it) => [it.nome, it.quantidade === null || it.quantidade === undefined ? '' : it.quantidade, it.fornecedor || '', fmtMoney(it.total)]);
         return `<h3 style="margin:22px 0 8px;">${f.nome} ${f.ano} — ${BRAND_LABEL[f.brand] || f.brand} (${f.fluxo})</h3>` + publicTableHtml(['Item', 'Qtd.', 'Fornecedor', 'Total'], itemRows);
+      }).join('');
+    } else if (resource === 'eventos') {
+      // Mesma renderização de 'feiras' acima -- mesmo formato de dado.
+      const eventos = data.eventos || [];
+      empty = eventos.length === 0;
+      html = eventos.map((ev) => {
+        const itemRows = (ev.itens || []).map((it) => [it.nome, it.quantidade === null || it.quantidade === undefined ? '' : it.quantidade, it.fornecedor || '', fmtMoney(it.total)]);
+        return `<h3 style="margin:22px 0 8px;">${ev.nome} ${ev.ano} — ${BRAND_LABEL[ev.brand] || ev.brand} (${ev.fluxo})</h3>` + publicTableHtml(['Item', 'Qtd.', 'Fornecedor', 'Total'], itemRows);
       }).join('');
     } else if (resource === 'brindes') {
       const items = data.items || [];
@@ -2374,6 +2392,12 @@
     sub.hidden = !sub.hidden;
     markNavParentActive('navBudgetParent');
   };
+  // Feiras e Eventos (rodada "Feiras e Eventos") -- mesmo padrão do Budget acima.
+  $('#navFeirasEventosParent').onclick = () => {
+    const sub = $('#navFeirasEventosSubmenu');
+    sub.hidden = !sub.hidden;
+    markNavParentActive('navFeirasEventosParent');
+  };
   // Pagamentos (100ª rodada) -- mesmo padrão do Budget acima.
   $('#navPagamentosParent').onclick = () => {
     const sub = $('#navPagamentosSubmenu');
@@ -2457,7 +2481,7 @@
     // views -- o onclick de verdade deles já foi montado antes (ver
     // applyTheme()/updateOsNotifBtn() acima), não pode ser sobrescrito
     // aqui com setActiveNav(), mesmo motivo do navPonto/navGestor/navPowerBI.
-    if (b.id === 'navBudgetParent' || b.id === 'navProdutosParent' || b.id === 'navBrindesParent' || b.id === 'navExpositoresParent' || b.id === 'navPonto' || b.id === 'navGestor' || b.id === 'navPowerBI' || b.id === 'navAppExternosParent' || b.id === 'navConfiguracoesParent' || b.id === 'navRelatoriosParent' || b.id === 'themeToggleBtn' || b.id === 'osNotifToggleBtn' || b.id === 'navInfluencersParent' || b.id === 'navPagamentosParent') return;
+    if (b.id === 'navBudgetParent' || b.id === 'navFeirasEventosParent' || b.id === 'navProdutosParent' || b.id === 'navBrindesParent' || b.id === 'navExpositoresParent' || b.id === 'navPonto' || b.id === 'navGestor' || b.id === 'navPowerBI' || b.id === 'navAppExternosParent' || b.id === 'navConfiguracoesParent' || b.id === 'navRelatoriosParent' || b.id === 'themeToggleBtn' || b.id === 'osNotifToggleBtn' || b.id === 'navInfluencersParent' || b.id === 'navPagamentosParent') return;
     b.onclick = () => {
       // Acompanhamento Equipe (77ª rodada): botão sempre visível, mas o
       // clique só funciona pra quem pode ver esse relatório -- ver
@@ -2503,6 +2527,7 @@
         if (b.dataset.view === 'influencer-propostas') { $('#propostaFormWrap').hidden = true; loadInfluencerPropostas(); }
         if (b.dataset.view === 'chat') { loadChatConversations(); loadChat(); }
         if (b.dataset.view === 'feiras') loadFeiras();
+        if (b.dataset.view === 'eventos') loadEventos();
         if (b.dataset.view === 'campanha-cooperada') loadCampanhasCooperadas();
         // 68ª rodada
         if (b.dataset.view === 'produtos-catalogo') loadProdutosCatalogo();
@@ -14412,15 +14437,75 @@
     });
   }
 
+  // Arquivos/links da feira (rodada "Feiras e Eventos", pedido da Raquel:
+  // "tem que ter a opção de cadastrar a feira ou evento, colocar tudo ali,
+  // arquivos, orçamentos, informações, valores, tudo") -- mesmo padrão já
+  // usado em renderLancamentoFiles/renderLancamentoLinks (produtos).
+  function renderFeiraArquivos(feira) {
+    const wrap = $('#feiraArquivos');
+    wrap.innerHTML = '';
+    (feira && feira.arquivos || []).forEach((f) => {
+      const row = document.createElement('div');
+      row.className = 'file-item';
+      row.innerHTML = `<a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a> <span class="muted">(${fmtBytes(f.size)})</span>`;
+      const delBtn = document.createElement('button');
+      delBtn.textContent = '✕';
+      delBtn.className = 'btn-link';
+      delBtn.onclick = async () => {
+        await api(`/api/feiras/${feira.id}/files/${f.id}`, { method: 'DELETE' });
+        const data = await api('/api/feiras/' + feira.id);
+        renderFeiraArquivos(data.feira);
+        renderFeiraLinks(data.feira);
+        await loadFeiras();
+      };
+      row.appendChild(delBtn);
+      wrap.appendChild(row);
+    });
+  }
+  function renderFeiraLinks(feira) {
+    const wrap = $('#feiraLinks');
+    wrap.innerHTML = '';
+    (feira && feira.links || []).forEach((l) => {
+      const row = document.createElement('div');
+      row.className = 'file-item';
+      row.innerHTML = `<a href="${l.url}" target="_blank" rel="noopener">${escapeHtml(l.label || l.url)}</a>`;
+      const delBtn = document.createElement('button');
+      delBtn.textContent = '✕';
+      delBtn.className = 'btn-link';
+      delBtn.onclick = async () => {
+        await api(`/api/feiras/${feira.id}/links/${l.id}`, { method: 'DELETE' });
+        const data = await api('/api/feiras/' + feira.id);
+        renderFeiraArquivos(data.feira);
+        renderFeiraLinks(data.feira);
+        await loadFeiras();
+      };
+      row.appendChild(delBtn);
+      wrap.appendChild(row);
+    });
+  }
+
   async function openFeiraForm(feira) {
     editingFeiraId = feira ? feira.id : null;
     $('#feiraFormTitle').textContent = feira ? 'Editar feira' : 'Nova feira';
     $('#feiraFormBrand').value = feira ? feira.brand : 'debacco';
     $('#feiraFormNome').value = feira ? feira.nome : '';
     $('#feiraFormAno').value = feira ? feira.ano : new Date().getFullYear();
+    $('#feiraFormInformacoes').value = feira ? (feira.informacoes || '') : '';
     await fillFeiraFluxoSelect($('#feiraFormBrand').value, feira ? feira.fluxo : null);
     $('#feiraFormBrand').onchange = () => fillFeiraFluxoSelect($('#feiraFormBrand').value, null);
     $('#feiraFormError').hidden = true;
+    // Upload de arquivo/link só depois de a feira já existir (precisa do id
+    // na URL) -- mesmo comportamento já usado em Lançamentos de Produtos.
+    $('#feiraFileInput').value = '';
+    $('#feiraFileInput').style.display = feira ? '' : 'none';
+    $('#feiraLinkUrlInput').value = '';
+    $('#feiraLinkLabelInput').value = '';
+    $('#feiraLinkUrlInput').style.display = feira ? '' : 'none';
+    $('#feiraLinkLabelInput').style.display = feira ? '' : 'none';
+    $('#feiraLinkAddBtn').style.display = feira ? '' : 'none';
+    $('#feiraArquivosLinksHint').hidden = !!feira;
+    renderFeiraArquivos(feira);
+    renderFeiraLinks(feira);
     $('#feiraFormWrap').hidden = false;
   }
   async function fillFeiraFluxoSelect(brand, selected) {
@@ -14431,12 +14516,39 @@
   }
   $('#feiraNewBtn').onclick = () => openFeiraForm(null);
   $('#feiraFormCancel').onclick = () => { $('#feiraFormWrap').hidden = true; };
+  $('#feiraFileInput').onchange = async () => {
+    const file = $('#feiraFileInput').files[0];
+    if (!file || !editingFeiraId) return;
+    const fd = new FormData();
+    fd.append('file', file);
+    try {
+      await api(`/api/feiras/${editingFeiraId}/files`, { method: 'POST', body: fd });
+      $('#feiraFileInput').value = '';
+      const data = await api('/api/feiras/' + editingFeiraId);
+      renderFeiraArquivos(data.feira);
+      await loadFeiras();
+    } catch (e) { alert(e.message); }
+  };
+  $('#feiraLinkAddBtn').onclick = async () => {
+    const url = $('#feiraLinkUrlInput').value.trim();
+    if (!url || !editingFeiraId) return;
+    const label = $('#feiraLinkLabelInput').value.trim();
+    try {
+      await api(`/api/feiras/${editingFeiraId}/links`, { method: 'POST', body: JSON.stringify({ url, label }) });
+      $('#feiraLinkUrlInput').value = '';
+      $('#feiraLinkLabelInput').value = '';
+      const data = await api('/api/feiras/' + editingFeiraId);
+      renderFeiraLinks(data.feira);
+      await loadFeiras();
+    } catch (e) { alert(e.message); }
+  };
   $('#feiraFormSave').onclick = async () => {
     const payload = {
       brand: $('#feiraFormBrand').value,
       nome: $('#feiraFormNome').value.trim(),
       ano: $('#feiraFormAno').value,
-      fluxo: $('#feiraFormFluxo').value
+      fluxo: $('#feiraFormFluxo').value,
+      informacoes: $('#feiraFormInformacoes').value.trim()
     };
     if (!payload.nome) {
       $('#feiraFormError').textContent = 'Informe o nome da feira.';
@@ -14449,13 +14561,22 @@
       return;
     }
     try {
+      let savedId = editingFeiraId;
       if (editingFeiraId) {
         await api('/api/feiras/' + editingFeiraId, { method: 'PUT', body: JSON.stringify(payload) });
       } else {
-        await api('/api/feiras', { method: 'POST', body: JSON.stringify(payload) });
+        const created = await api('/api/feiras', { method: 'POST', body: JSON.stringify(payload) });
+        savedId = created.feira.id;
       }
-      $('#feiraFormWrap').hidden = true;
       await loadFeiras();
+      // Se acabou de criar (não estava editando), reabre já em modo edição
+      // pra liberar o upload de arquivos/links -- mesmo padrão já usado em
+      // Lançamentos de Produtos.
+      if (!editingFeiraId && savedId) {
+        openFeiraForm(feirasItems.find((f) => f.id === savedId));
+      } else {
+        $('#feiraFormWrap').hidden = true;
+      }
     } catch (e) {
       $('#feiraFormError').textContent = e.message;
       $('#feiraFormError').hidden = false;
@@ -14529,6 +14650,342 @@
       feirasBrandFilter = b.dataset.feirasBrand;
       $all('.tab-btn[data-feiras-brand]').forEach((x) => x.classList.toggle('active', x === b));
       renderFeiras();
+    };
+  });
+
+  // ---------- Eventos (rodada "Feiras e Eventos") ----------
+  // Clone estrutural de Feiras acima (ver aquele bloco pros comentários
+  // originais) -- mesma permissão do Budget (`budgetAccess`, carregado em
+  // loadHome()): um evento só existe dentro de um fluxo do orçamento,
+  // então quem edita o Budget edita Eventos também. Sem sincronia com
+  // Ações Sazonais (ver routes/eventos.js pro motivo).
+  let eventosItems = [];
+  let eventosBrandFilter = 'todos';
+  let eventosFluxosCache = {};
+  let editingEventoId = null;
+  let editingEventoItemEventoId = null;
+  let editingEventoItemId = null;
+  const eventoCardsOpen = new Set();
+
+  function canEditEventos() {
+    return budgetAccess === 'editor' || budgetAccess === 'admin';
+  }
+
+  async function loadEventos() {
+    try {
+      const data = await api('/api/eventos');
+      eventosItems = data.eventos || [];
+      renderEventos();
+    } catch (e) { alert(e.message); }
+  }
+
+  async function eventosFluxosFor(brand) {
+    if (eventosFluxosCache[brand]) return eventosFluxosCache[brand];
+    try {
+      const data = await api('/api/eventos/meta?brand=' + brand);
+      eventosFluxosCache[brand] = data.fluxos || [];
+    } catch (e) {
+      alert(e.message || 'Não foi possível carregar os fluxos do evento.');
+      return [];
+    }
+    return eventosFluxosCache[brand];
+  }
+
+  function eventoItemTotal(valores) {
+    return (valores || []).reduce((s, v) => s + (Number(v) || 0), 0);
+  }
+
+  function renderEventos() {
+    $('#eventoNewBtn').hidden = !canEditEventos();
+    const rows = eventosItems
+      .filter((f) => eventosBrandFilter === 'todos' || f.brand === eventosBrandFilter)
+      .slice()
+      .sort((a, b) => (b.ano - a.ano) || a.nome.localeCompare(b.nome));
+    const list = $('#eventosList');
+    $('#eventosEmpty').hidden = rows.length > 0;
+    list.innerHTML = rows.map((f) => {
+      const total = (f.itens || []).reduce((s, it) => s + (it.total !== null && it.total !== undefined ? Number(it.total) : eventoItemTotal(it.valores)), 0);
+      const open = eventoCardsOpen.has(f.id);
+      const itensRows = (f.itens || []).slice().sort((a, b) => a.nome.localeCompare(b.nome)).map((it) => {
+        const itTotal = it.total !== null && it.total !== undefined ? Number(it.total) : eventoItemTotal(it.valores);
+        return `
+          <tr>
+            <td>${escapeHtml(it.nome)}${it.origem === 'import' ? '<span class="feira-item-import-tag">importado</span>' : ''}</td>
+            <td>${it.fornecedor ? escapeHtml(it.fornecedor) : '—'}</td>
+            <td>${it.quantidade !== null && it.quantidade !== undefined ? it.quantidade : '—'}</td>
+            <td>${fmtMoney(itTotal)}</td>
+            <td>${it.observacoes ? escapeHtml(it.observacoes) : '—'}</td>
+            <td>${canEditEventos() ? `<button class="btn-link" data-edit-evento-item="${f.id}|${it.id}">Editar</button> <button class="btn-link danger" data-del-evento-item="${f.id}|${it.id}">Excluir</button>` : ''}</td>
+          </tr>`;
+      }).join('') || '<tr><td colspan="6" class="muted">Nenhum item lançado ainda.</td></tr>';
+      return `
+        <div class="feira-card">
+          <div class="feira-card-head">
+            <div>
+              <h3><button class="btn-link" data-toggle-evento="${f.id}">${open ? '▾' : '▸'} ${escapeHtml(f.nome)} ${f.ano}</button></h3>
+              <div class="feira-card-meta">${BRAND_LABEL[f.brand] || f.brand} · ${escapeHtml(f.fluxo)} · atualizado por ${escapeHtml(f.updatedBy || '—')}</div>
+            </div>
+            <div>
+              <span class="feira-card-total">${fmtMoney(total)}</span>
+              ${canEditEventos() ? `<span> <button class="btn-link" data-edit-evento="${f.id}">Editar evento</button> <button class="btn-link" data-add-evento-item="${f.id}">+ Item</button> <button class="btn-link danger" data-del-evento="${f.id}">Excluir evento</button></span>` : ''}
+            </div>
+          </div>
+          ${open ? `
+          <table class="feira-items-table">
+            <thead><tr><th>Item</th><th>Fornecedor</th><th>Qtd.</th><th>Total</th><th>Observações</th><th></th></tr></thead>
+            <tbody>${itensRows}</tbody>
+          </table>` : ''}
+        </div>`;
+    }).join('');
+    $all('[data-toggle-evento]').forEach((b) => {
+      b.onclick = () => {
+        const id = b.dataset.toggleEvento;
+        if (eventoCardsOpen.has(id)) eventoCardsOpen.delete(id); else eventoCardsOpen.add(id);
+        renderEventos();
+      };
+    });
+    $all('[data-edit-evento]').forEach((b) => {
+      b.onclick = () => openEventoForm(eventosItems.find((f) => f.id === b.dataset.editEvento));
+    });
+    $all('[data-del-evento]').forEach((b) => {
+      b.onclick = async () => {
+        if (!confirm('Excluir este evento? Os lançamentos que ele criou no Budget também serão removidos.')) return;
+        await api('/api/eventos/' + b.dataset.delEvento, { method: 'DELETE' });
+        await loadEventos();
+      };
+    });
+    $all('[data-add-evento-item]').forEach((b) => {
+      b.onclick = () => openEventoItemForm(b.dataset.addEventoItem, null);
+    });
+    $all('[data-edit-evento-item]').forEach((b) => {
+      b.onclick = () => {
+        const [eventoId, itemId] = b.dataset.editEventoItem.split('|');
+        const evento = eventosItems.find((f) => f.id === eventoId);
+        const item = evento && (evento.itens || []).find((it) => it.id === itemId);
+        openEventoItemForm(eventoId, item);
+      };
+    });
+    $all('[data-del-evento-item]').forEach((b) => {
+      b.onclick = async () => {
+        const [eventoId, itemId] = b.dataset.delEventoItem.split('|');
+        if (!confirm('Excluir este item? O lançamento correspondente no Budget também será removido (se houver).')) return;
+        await api(`/api/eventos/${eventoId}/itens/${itemId}`, { method: 'DELETE' });
+        await loadEventos();
+      };
+    });
+  }
+
+  // Arquivos/links do evento -- mesmo padrão já usado em Feiras acima (e,
+  // na origem, em renderLancamentoFiles/renderLancamentoLinks, produtos).
+  function renderEventoArquivos(evento) {
+    const wrap = $('#eventoArquivos');
+    wrap.innerHTML = '';
+    (evento && evento.arquivos || []).forEach((f) => {
+      const row = document.createElement('div');
+      row.className = 'file-item';
+      row.innerHTML = `<a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a> <span class="muted">(${fmtBytes(f.size)})</span>`;
+      const delBtn = document.createElement('button');
+      delBtn.textContent = '✕';
+      delBtn.className = 'btn-link';
+      delBtn.onclick = async () => {
+        await api(`/api/eventos/${evento.id}/files/${f.id}`, { method: 'DELETE' });
+        const data = await api('/api/eventos/' + evento.id);
+        renderEventoArquivos(data.evento);
+        renderEventoLinks(data.evento);
+        await loadEventos();
+      };
+      row.appendChild(delBtn);
+      wrap.appendChild(row);
+    });
+  }
+  function renderEventoLinks(evento) {
+    const wrap = $('#eventoLinks');
+    wrap.innerHTML = '';
+    (evento && evento.links || []).forEach((l) => {
+      const row = document.createElement('div');
+      row.className = 'file-item';
+      row.innerHTML = `<a href="${l.url}" target="_blank" rel="noopener">${escapeHtml(l.label || l.url)}</a>`;
+      const delBtn = document.createElement('button');
+      delBtn.textContent = '✕';
+      delBtn.className = 'btn-link';
+      delBtn.onclick = async () => {
+        await api(`/api/eventos/${evento.id}/links/${l.id}`, { method: 'DELETE' });
+        const data = await api('/api/eventos/' + evento.id);
+        renderEventoArquivos(data.evento);
+        renderEventoLinks(data.evento);
+        await loadEventos();
+      };
+      row.appendChild(delBtn);
+      wrap.appendChild(row);
+    });
+  }
+
+  async function openEventoForm(evento) {
+    editingEventoId = evento ? evento.id : null;
+    $('#eventoFormTitle').textContent = evento ? 'Editar evento' : 'Novo evento';
+    $('#eventoFormBrand').value = evento ? evento.brand : 'debacco';
+    $('#eventoFormNome').value = evento ? evento.nome : '';
+    $('#eventoFormAno').value = evento ? evento.ano : new Date().getFullYear();
+    $('#eventoFormInformacoes').value = evento ? (evento.informacoes || '') : '';
+    await fillEventoFluxoSelect($('#eventoFormBrand').value, evento ? evento.fluxo : null);
+    $('#eventoFormBrand').onchange = () => fillEventoFluxoSelect($('#eventoFormBrand').value, null);
+    $('#eventoFormError').hidden = true;
+    // Upload de arquivo/link só depois de o evento já existir (precisa do id
+    // na URL) -- mesmo comportamento já usado em Lançamentos de Produtos.
+    $('#eventoFileInput').value = '';
+    $('#eventoFileInput').style.display = evento ? '' : 'none';
+    $('#eventoLinkUrlInput').value = '';
+    $('#eventoLinkLabelInput').value = '';
+    $('#eventoLinkUrlInput').style.display = evento ? '' : 'none';
+    $('#eventoLinkLabelInput').style.display = evento ? '' : 'none';
+    $('#eventoLinkAddBtn').style.display = evento ? '' : 'none';
+    $('#eventoArquivosLinksHint').hidden = !!evento;
+    renderEventoArquivos(evento);
+    renderEventoLinks(evento);
+    $('#eventoFormWrap').hidden = false;
+  }
+  async function fillEventoFluxoSelect(brand, selected) {
+    const fluxos = await eventosFluxosFor(brand);
+    const sel = $('#eventoFormFluxo');
+    sel.innerHTML = fluxos.map((f) => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join('');
+    if (selected) sel.value = selected;
+  }
+  $('#eventoNewBtn').onclick = () => openEventoForm(null);
+  $('#eventoFormCancel').onclick = () => { $('#eventoFormWrap').hidden = true; };
+  $('#eventoFileInput').onchange = async () => {
+    const file = $('#eventoFileInput').files[0];
+    if (!file || !editingEventoId) return;
+    const fd = new FormData();
+    fd.append('file', file);
+    try {
+      await api(`/api/eventos/${editingEventoId}/files`, { method: 'POST', body: fd });
+      $('#eventoFileInput').value = '';
+      const data = await api('/api/eventos/' + editingEventoId);
+      renderEventoArquivos(data.evento);
+      await loadEventos();
+    } catch (e) { alert(e.message); }
+  };
+  $('#eventoLinkAddBtn').onclick = async () => {
+    const url = $('#eventoLinkUrlInput').value.trim();
+    if (!url || !editingEventoId) return;
+    const label = $('#eventoLinkLabelInput').value.trim();
+    try {
+      await api(`/api/eventos/${editingEventoId}/links`, { method: 'POST', body: JSON.stringify({ url, label }) });
+      $('#eventoLinkUrlInput').value = '';
+      $('#eventoLinkLabelInput').value = '';
+      const data = await api('/api/eventos/' + editingEventoId);
+      renderEventoLinks(data.evento);
+      await loadEventos();
+    } catch (e) { alert(e.message); }
+  };
+  $('#eventoFormSave').onclick = async () => {
+    const payload = {
+      brand: $('#eventoFormBrand').value,
+      nome: $('#eventoFormNome').value.trim(),
+      ano: $('#eventoFormAno').value,
+      fluxo: $('#eventoFormFluxo').value,
+      informacoes: $('#eventoFormInformacoes').value.trim()
+    };
+    if (!payload.nome) {
+      $('#eventoFormError').textContent = 'Informe o nome do evento.';
+      $('#eventoFormError').hidden = false;
+      return;
+    }
+    if (!payload.ano) {
+      $('#eventoFormError').textContent = 'Informe o ano do evento.';
+      $('#eventoFormError').hidden = false;
+      return;
+    }
+    try {
+      let savedId = editingEventoId;
+      if (editingEventoId) {
+        await api('/api/eventos/' + editingEventoId, { method: 'PUT', body: JSON.stringify(payload) });
+      } else {
+        const created = await api('/api/eventos', { method: 'POST', body: JSON.stringify(payload) });
+        savedId = created.evento.id;
+      }
+      await loadEventos();
+      // Se acabou de criar (não estava editando), reabre já em modo edição
+      // pra liberar o upload de arquivos/links -- mesmo padrão já usado em
+      // Lançamentos de Produtos.
+      if (!editingEventoId && savedId) {
+        openEventoForm(eventosItems.find((f) => f.id === savedId));
+      } else {
+        $('#eventoFormWrap').hidden = true;
+      }
+    } catch (e) {
+      $('#eventoFormError').textContent = e.message;
+      $('#eventoFormError').hidden = false;
+    }
+  };
+
+  function renderEventoItemMonths(valores) {
+    const wrap = $('#eventoItemFormMonths');
+    wrap.innerHTML = MESES_CURTO.map((m, idx) => `
+      <div><label>${m}</label><input type="number" step="0.01" data-month-input="${idx}" value="${valores && valores[idx] !== null && valores[idx] !== undefined ? valores[idx] : ''}"></div>
+    `).join('');
+    $all('[data-month-input]').forEach((inp) => { inp.oninput = updateEventoItemFormTotal; });
+    updateEventoItemFormTotal();
+  }
+  function readEventoItemMonths() {
+    return MESES_CURTO.map((m, idx) => {
+      const v = $(`[data-month-input="${idx}"]`).value;
+      return v === '' ? null : Number(v);
+    });
+  }
+  function updateEventoItemFormTotal() {
+    const total = eventoItemTotal(readEventoItemMonths());
+    $('#eventoItemFormTotal').textContent = fmtMoney(total);
+  }
+
+  function openEventoItemForm(eventoId, item) {
+    editingEventoItemEventoId = eventoId;
+    editingEventoItemId = item ? item.id : null;
+    $('#eventoItemFormTitle').textContent = item ? 'Editar item' : 'Novo item';
+    $('#eventoItemFormEventoId').value = eventoId;
+    $('#eventoItemFormItemId').value = item ? item.id : '';
+    $('#eventoItemFormNome').value = item ? item.nome : '';
+    $('#eventoItemFormFornecedor').value = item ? (item.fornecedor || '') : '';
+    $('#eventoItemFormQuantidade').value = item && item.quantidade !== null && item.quantidade !== undefined ? item.quantidade : '';
+    $('#eventoItemFormObservacoes').value = item ? (item.observacoes || '') : '';
+    renderEventoItemMonths(item ? item.valores : null);
+    $('#eventoItemFormError').hidden = true;
+    $('#eventoItemFormWrap').hidden = false;
+  }
+  $('#eventoItemFormCancel').onclick = () => { $('#eventoItemFormWrap').hidden = true; };
+  $('#eventoItemFormSave').onclick = async () => {
+    const nome = $('#eventoItemFormNome').value.trim();
+    if (!nome) {
+      $('#eventoItemFormError').textContent = 'Informe o nome do item.';
+      $('#eventoItemFormError').hidden = false;
+      return;
+    }
+    const payload = {
+      nome,
+      fornecedor: $('#eventoItemFormFornecedor').value.trim(),
+      quantidade: $('#eventoItemFormQuantidade').value || null,
+      observacoes: $('#eventoItemFormObservacoes').value.trim(),
+      valores: readEventoItemMonths()
+    };
+    try {
+      if (editingEventoItemId) {
+        await api(`/api/eventos/${editingEventoItemEventoId}/itens/${editingEventoItemId}`, { method: 'PUT', body: JSON.stringify(payload) });
+      } else {
+        await api(`/api/eventos/${editingEventoItemEventoId}/itens`, { method: 'POST', body: JSON.stringify(payload) });
+      }
+      $('#eventoItemFormWrap').hidden = true;
+      eventoCardsOpen.add(editingEventoItemEventoId);
+      await loadEventos();
+    } catch (e) {
+      $('#eventoItemFormError').textContent = e.message;
+      $('#eventoItemFormError').hidden = false;
+    }
+  };
+  $all('.tab-btn[data-eventos-brand]').forEach((b) => {
+    b.onclick = () => {
+      eventosBrandFilter = b.dataset.eventosBrand;
+      $all('.tab-btn[data-eventos-brand]').forEach((x) => x.classList.toggle('active', x === b));
+      renderEventos();
     };
   });
 

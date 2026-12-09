@@ -99,6 +99,12 @@ db.defaults({
   // etc.) é uma edição por marca/ano/fluxo, com uma lista de itens (nome,
   // quantidade, fornecedor, valor mês a mês). Ver routes/feiras.js.
   feiras: [],
+  // Eventos (rodada "Feiras e Eventos", pedido da Raquel: "crtie um menu
+  // chamado feiras e eventos dentro um sub menus: feiras eventos") —
+  // estrutura idêntica a `feiras` acima (edição por marca/ano/fluxo, itens
+  // mês a mês, arquivos/links/informações), só que num módulo próprio,
+  // separado do histórico de feiras. Ver routes/eventos.js.
+  eventos: [],
   // Campanha Cooperada (43ª rodada, pedido da Raquel: botão novo logo
   // abaixo de Brindes) — cada registro é uma campanha cooperada com um
   // cliente/representante, separada por marca (De Bacco / GhelPlus), com

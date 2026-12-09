@@ -1,4 +1,7 @@
 const express = require('express');
+const path = require('path');
+const fs = require('fs');
+const multer = require('multer');
 const db = require('../db');
 const { nanoid } = require('../utils/id');
 const { requireAuth } = require('../middleware/auth');
@@ -127,6 +130,40 @@ function serializeFeira(f) {
   return Object.assign({}, f, { updatedBy: resolveUserName(f.updatedById, f.updatedBy) });
 }
 
+// ---------- Arquivos e links da feira (pedido da Raquel, rodada
+// "Feiras e Eventos": "nesses sub menus tem que ter a opção de cadastrar
+// a feira ou evento, colocar tudo ali, arquivos, orçamentos, informações,
+// valores, tudo") -- mesmo padrão já usado em Lançamentos de Produtos
+// (ver routes/produtos.js), um arquivo por vez guardado em
+// data/uploads/feiras/:id/, com metadados na própria lista `arquivos` da
+// feira; `links` é a lista paralela sem upload (só url + rótulo).
+const feirasUploadsRoot = path.join(__dirname, '..', 'data', 'uploads', 'feiras');
+const feirasStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const dir = path.join(feirasUploadsRoot, req.params.id);
+    fs.mkdirSync(dir, { recursive: true });
+    cb(null, dir);
+  },
+  filename: (req, file, cb) => {
+    const safe = file.originalname.replace(/[^\w.\-]+/g, '_');
+    cb(null, Date.now() + '-' + safe);
+  }
+});
+// Mesma restrição de tipo já usada em Lançamentos/Comunicados/Revisão de
+// Catálogo (routes/produtos.js) -- aceita só imagem ou PDF, nunca .html
+// (risco de XSS armazenado se servido depois).
+function documentoOuImagemFileFilter(req, file, cb) {
+  const tipoOk = (file.mimetype && file.mimetype.startsWith('image/')) || file.mimetype === 'application/pdf';
+  if (tipoOk) return cb(null, true);
+  cb(new Error('Tipo de arquivo não permitido -- envie apenas imagens ou PDF.'));
+}
+const uploadFeiraArquivo = multer({ storage: feirasStorage, limits: { fileSize: 1024 * 1024 * 1024 }, fileFilter: documentoOuImagemFileFilter }); // 1GB
+
+function validUrl(v) {
+  const s = str(v);
+  return /^https?:\/\//i.test(s) ? s : '';
+}
+
 router.get('/meta', requireAuth, requireFeirasView, (req, res) => {
   const { brand } = req.query;
   res.json({ fluxos: (brand && FLUXOS_BY_BRAND[brand]) || [] });
@@ -182,7 +219,7 @@ router.get('/:id', requireAuth, requireFeirasView, (req, res) => {
 });
 
 router.post('/', requireAuth, requireFeirasEdit, (req, res) => {
-  const { brand, nome, ano, fluxo } = req.body || {};
+  const { brand, nome, ano, fluxo, informacoes } = req.body || {};
   const nomeTrim = str(nome);
   if (!nomeTrim) return res.status(400).json({ error: 'Informe o nome da feira.' });
   const anoNum = parseInt(ano, 10);
@@ -195,6 +232,9 @@ router.post('/', requireAuth, requireFeirasEdit, (req, res) => {
     nome: nomeTrim,
     ano: anoNum,
     fluxo: fluxoValido(brandValid, fluxo),
+    informacoes: str(informacoes),
+    arquivos: [],
+    links: [],
     itens: [],
     importBatch: null,
     createdAt: now,
@@ -215,13 +255,14 @@ router.post('/', requireAuth, requireFeirasEdit, (req, res) => {
 router.put('/:id', requireAuth, requireFeirasEdit, (req, res) => {
   const existing = db.get('feiras').find({ id: req.params.id }).value();
   if (!existing) return res.status(404).json({ error: 'Feira não encontrada.' });
-  const { brand, nome, ano, fluxo } = req.body || {};
+  const { brand, nome, ano, fluxo, informacoes } = req.body || {};
   const updates = { updatedAt: new Date().toISOString(), updatedBy: req.user.name, updatedById: req.user.id };
   if (brand !== undefined) updates.brand = validBrand(brand);
   if (nome !== undefined) updates.nome = str(nome);
   if (ano !== undefined) { const n = parseInt(ano, 10); if (n) updates.ano = n; }
   const brandFinal = updates.brand || existing.brand;
   if (fluxo !== undefined) updates.fluxo = fluxoValido(brandFinal, fluxo);
+  if (informacoes !== undefined) updates.informacoes = str(informacoes);
   db.get('feiras').find({ id: req.params.id }).assign(updates).write();
   logAudit({ user: req.user, entityType: 'feira', entityId: existing.id, entityLabel: `${updates.nome || existing.nome} ${updates.ano || existing.ano}`, action: 'update', details: 'Feira atualizada' });
   const updatedFeira = db.get('feiras').find({ id: req.params.id }).value();
@@ -238,6 +279,8 @@ router.delete('/:id', requireAuth, requireFeirasEdit, (req, res) => {
   if (!existing) return res.status(404).json({ error: 'Feira não encontrada.' });
   (existing.itens || []).forEach((it) => removeBudgetEntriesForItem(it));
   db.get('feiras').remove({ id: req.params.id }).write();
+  const feiraUploadDir = path.join(feirasUploadsRoot, existing.id);
+  if (fs.existsSync(feiraUploadDir)) fs.rmSync(feiraUploadDir, { recursive: true, force: true });
   logAudit({ user: req.user, entityType: 'feira', entityId: existing.id, entityLabel: `${existing.nome} ${existing.ano}`, action: 'delete', details: `Feira excluída: "${existing.nome} ${existing.ano}"` });
   // Excluir a feira também precisa avisar Ações Sazonais -- não existe um
   // evento de exclusão separado em utils/acoesSazonaisSync.js, então
@@ -247,6 +290,71 @@ router.delete('/:id', requireAuth, requireFeirasEdit, (req, res) => {
   // rodada -- antes a Ação ficava apontando pra uma feira inexistente).
   notifyAcoesSazonais('sync-feira', { brand: existing.brand, nome: existing.nome, ano: existing.ano, sourceFeiraId: existing.id, deleted: true });
   res.json({ ok: true });
+});
+
+// ---------- Arquivos e links da feira ----------
+router.post('/:id/files', requireAuth, requireFeirasEdit, uploadFeiraArquivo.single('file'), (req, res) => {
+  const existing = db.get('feiras').find({ id: req.params.id }).value();
+  if (!existing) return res.status(404).json({ error: 'Feira não encontrada.' });
+  if (!req.file) return res.status(400).json({ error: 'Selecione um arquivo.' });
+  const fileMeta = {
+    id: nanoid(),
+    name: req.file.originalname,
+    url: `/uploads/feiras/${req.params.id}/${req.file.filename}`,
+    size: req.file.size,
+    uploadedAt: new Date().toISOString(),
+    uploadedBy: req.user.id,
+    uploadedByName: req.user.name
+  };
+  const arquivos = [...(existing.arquivos || []), fileMeta];
+  db.get('feiras').find({ id: req.params.id }).assign({ arquivos, updatedAt: new Date().toISOString() }).write();
+  logAudit({ user: req.user, entityType: 'feira', entityId: existing.id, entityLabel: `${existing.nome} ${existing.ano}`, action: 'file_upload', details: `Arquivo enviado: ${fileMeta.name}` });
+  res.json({ feira: serializeFeira(db.get('feiras').find({ id: req.params.id }).value()) });
+});
+
+router.delete('/:id/files/:fileId', requireAuth, requireFeirasEdit, (req, res) => {
+  const existing = db.get('feiras').find({ id: req.params.id }).value();
+  if (!existing) return res.status(404).json({ error: 'Feira não encontrada.' });
+  const target = (existing.arquivos || []).find((f) => f.id === req.params.fileId);
+  const arquivos = (existing.arquivos || []).filter((f) => f.id !== req.params.fileId);
+  db.get('feiras').find({ id: req.params.id }).assign({ arquivos, updatedAt: new Date().toISOString() }).write();
+  if (target) {
+    const filePath = path.join(feirasUploadsRoot, req.params.id, path.basename(target.url));
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    logAudit({ user: req.user, entityType: 'feira', entityId: existing.id, entityLabel: `${existing.nome} ${existing.ano}`, action: 'file_delete', details: `Arquivo removido: ${target.name}` });
+  }
+  res.json({ feira: serializeFeira(db.get('feiras').find({ id: req.params.id }).value()) });
+});
+
+router.post('/:id/links', requireAuth, requireFeirasEdit, (req, res) => {
+  const existing = db.get('feiras').find({ id: req.params.id }).value();
+  if (!existing) return res.status(404).json({ error: 'Feira não encontrada.' });
+  const url = validUrl((req.body || {}).url);
+  if (!url) return res.status(400).json({ error: 'Informe um link válido (começando com http:// ou https://).' });
+  const linkMeta = {
+    id: nanoid(),
+    url,
+    label: str((req.body || {}).label),
+    addedAt: new Date().toISOString(),
+    addedBy: req.user.id,
+    addedByName: req.user.name
+  };
+  const links = [...(existing.links || []), linkMeta];
+  db.get('feiras').find({ id: req.params.id }).assign({ links, updatedAt: new Date().toISOString() }).write();
+  logAudit({ user: req.user, entityType: 'feira', entityId: existing.id, entityLabel: `${existing.nome} ${existing.ano}`, action: 'link_add', details: `Link adicionado: ${url}` });
+  res.json({ feira: serializeFeira(db.get('feiras').find({ id: req.params.id }).value()) });
+});
+
+router.delete('/:id/links/:linkId', requireAuth, requireFeirasEdit, (req, res) => {
+  const existing = db.get('feiras').find({ id: req.params.id }).value();
+  if (!existing) return res.status(404).json({ error: 'Feira não encontrada.' });
+  const target = (existing.links || []).find((l) => l.id === req.params.linkId);
+  const links = (existing.links || []).filter((l) => l.id !== req.params.linkId);
+  db.get('feiras').find({ id: req.params.id }).assign({ links, updatedAt: new Date().toISOString() }).write();
+  if (target) {
+    logAudit({ user: req.user, entityType: 'feira', entityId: existing.id, entityLabel: `${existing.nome} ${existing.ano}`, action: 'link_delete', details: `Link removido: ${target.url}` });
+  }
+  res.json({ feira: serializeFeira(db.get('feiras').find({ id: req.params.id }).value()) });
 });
 
 // ---------- Itens da feira ----------

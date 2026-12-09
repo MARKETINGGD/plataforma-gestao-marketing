@@ -327,14 +327,28 @@
           </div>
         </div>
         <!-- Budget -- 76ª rodada: reordenado pra GhelPlus vir antes de De
-             Bacco, e Feiras (41ª rodada, antes um botão solto) virou o 3º
-             item deste submenu, a pedido da Raquel. -->
+             Bacco. Feiras (41ª rodada) entrou aqui como 3º item nessa mesma
+             rodada, mas saiu na rodada "Feiras e Eventos" (pedido da Raquel)
+             pra virar grupo próprio, junto com Eventos -- ver mais abaixo. -->
         <div class="navlink-group" id="navBudgetGroup">
           <button class="navlink navlink-parent" id="navBudgetParent" type="button">Budget</button>
           <div class="navlink-submenu" id="navBudgetSubmenu" hidden>
             <button class="navlink navlink-sub" id="navBudgetGhelplus" data-view="budget" data-brand="ghelplus">GhelPlus</button>
             <button class="navlink navlink-sub" id="navBudgetDebacco" data-view="budget" data-brand="debacco">De Bacco</button>
+          </div>
+        </div>
+        <!-- Feiras e Eventos -- rodada "Feiras e Eventos", pedido da Raquel:
+             "crtie um menu chamado feiras e eventos dentro um sub menus:
+             feiras eventos". Eventos é estrutura idêntica a Feiras (ela
+             confirmou "Igual à Feiras"), com cadastro/orçamento/arquivos/
+             links/informações em ambos (pedido seguinte: "nesses sub menus
+             tem que ter a opção de cadastrar a feira ou evento, colocar tudo
+             ali, arquivos, orçamentos, informações, valores, tudo"). -->
+        <div class="navlink-group" id="navFeirasEventosGroup">
+          <button class="navlink navlink-parent" id="navFeirasEventosParent" type="button">Feiras e Eventos</button>
+          <div class="navlink-submenu" id="navFeirasEventosSubmenu" hidden>
             <button class="navlink navlink-sub" id="navFeiras" data-view="feiras">Feiras</button>
+            <button class="navlink navlink-sub" id="navEventos" data-view="eventos">Eventos</button>
           </div>
         </div>
         <!-- 100ª rodada, pedido da Raquel: "No menu, adicione Pagamentos e
@@ -2267,6 +2281,27 @@
             <div><label>Ano</label><input id="feiraFormAno" type="number" placeholder="2027"></div>
             <div><label>Fluxo (Budget)</label><select id="feiraFormFluxo"></select></div>
           </div>
+          <label>Informações</label>
+          <textarea id="feiraFormInformacoes" rows="3" placeholder="Qualquer informação geral sobre a feira (contrato, contato do organizador, observações...)"></textarea>
+
+          <!-- rodada "Feiras e Eventos", pedido da Raquel: "nesses sub menus
+               tem que ter a opção de cadastrar a feira ou evento, colocar
+               tudo ali, arquivos, orçamentos, informações, valores, tudo" --
+               mesmo padrão visual de Arquivos/Links já usado em Lançamentos
+               de Produtos, só aparece depois de a feira já existir (precisa
+               de um id pra anexar). -->
+          <p class="muted" id="feiraArquivosLinksHint">Salve a feira primeiro pra liberar o upload de arquivos e links.</p>
+          <label>Arquivos</label>
+          <div id="feiraArquivos"></div>
+          <input type="file" id="feiraFileInput">
+          <label>Links</label>
+          <div id="feiraLinks"></div>
+          <div class="form-row">
+            <input type="url" id="feiraLinkUrlInput" placeholder="https://...">
+            <input type="text" id="feiraLinkLabelInput" placeholder="Rótulo (opcional)">
+            <button class="btn-secondary" id="feiraLinkAddBtn" type="button">+ Adicionar link</button>
+          </div>
+
           <div id="feiraFormError" class="error" hidden></div>
           <div class="form-actions">
             <button id="feiraFormSave" class="btn-primary">Salvar</button>
@@ -2298,6 +2333,106 @@
 
         <div id="feirasList"></div>
         <p class="muted" id="feirasEmpty" hidden>Nenhuma feira cadastrada ainda.</p>
+      </section>
+
+      <section id="view-eventos" class="view" hidden>
+        <h2>Eventos</h2>
+        <p class="muted">Cadastro por evento/edição (ex.: feira ou evento), com os itens mês a mês — igual à planilha oficial. Todo item novo lançado aqui entra automaticamente no Budget, no fluxo escolhido.</p>
+
+        <div class="tabs">
+          <button class="tab-btn active" data-eventos-brand="todos">Todas as marcas</button>
+          <button class="tab-btn" data-eventos-brand="debacco">De Bacco</button>
+          <button class="tab-btn" data-eventos-brand="ghelplus">GhelPlus</button>
+        </div>
+
+        <div class="toolbar">
+          <button class="btn-primary" id="eventoNewBtn" hidden>+ Novo evento</button>
+          <button id="eventosPublicLinkBtn" class="btn-secondary no-print" type="button">🔗 Link externo</button>
+        </div>
+
+        <!-- 66ª rodada, "Rodada H" da Pendência 51: link externo (só
+             leitura por enquanto), 1 por marca ativa (ou "todas"). -->
+        <div id="eventosPublicLinkPanel" class="form-card no-print" hidden>
+          <p class="muted" style="margin-top:0;">Qualquer pessoa com esse link pode ver os eventos desta marca (ou de todas, se essa for a aba ativa), somente leitura, mesmo sem estar logada na plataforma.</p>
+          <div id="eventosPublicLinkActive" hidden>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <input type="text" id="eventosPublicLinkField" readonly style="flex:1;min-width:240px;padding:8px;border:1px solid var(--border);border-radius:8px;">
+              <button class="btn-secondary" id="eventosCopyLinkBtn" type="button">Copiar link</button>
+              <button class="btn-secondary" id="eventosRegenLinkBtn" type="button">Gerar novo link</button>
+              <button class="btn-secondary danger" id="eventosRevokeLinkBtn" type="button">Desativar</button>
+            </div>
+          </div>
+          <button class="btn-primary" id="eventosGenLinkBtn" type="button">Gerar link externo</button>
+        </div>
+
+        <div id="eventoFormWrap" class="form-card" hidden>
+          <h3 id="eventoFormTitle">Novo evento</h3>
+          <input type="hidden" id="eventoFormId">
+          <div class="form-row">
+            <div><label>Marca</label>
+              <select id="eventoFormBrand">
+                <option value="debacco">De Bacco</option>
+                <option value="ghelplus">GhelPlus</option>
+              </select>
+            </div>
+            <div><label>Nome do evento</label><input id="eventoFormNome" type="text" placeholder="Ex.: FEICON"></div>
+          </div>
+          <div class="form-row">
+            <div><label>Ano</label><input id="eventoFormAno" type="number" placeholder="2027"></div>
+            <div><label>Fluxo (Budget)</label><select id="eventoFormFluxo"></select></div>
+          </div>
+          <label>Informações</label>
+          <textarea id="eventoFormInformacoes" rows="3" placeholder="Qualquer informação geral sobre o evento (contrato, contato do organizador, observações...)"></textarea>
+
+          <!-- rodada "Feiras e Eventos", pedido da Raquel: "nesses sub menus
+               tem que ter a opção de cadastrar a evento ou evento, colocar
+               tudo ali, arquivos, orçamentos, informações, valores, tudo" --
+               mesmo padrão visual de Arquivos/Links já usado em Lançamentos
+               de Produtos, só aparece depois de o evento já existir (precisa
+               de um id pra anexar). -->
+          <p class="muted" id="eventoArquivosLinksHint">Salve o evento primeiro pra liberar o upload de arquivos e links.</p>
+          <label>Arquivos</label>
+          <div id="eventoArquivos"></div>
+          <input type="file" id="eventoFileInput">
+          <label>Links</label>
+          <div id="eventoLinks"></div>
+          <div class="form-row">
+            <input type="url" id="eventoLinkUrlInput" placeholder="https://...">
+            <input type="text" id="eventoLinkLabelInput" placeholder="Rótulo (opcional)">
+            <button class="btn-secondary" id="eventoLinkAddBtn" type="button">+ Adicionar link</button>
+          </div>
+
+          <div id="eventoFormError" class="error" hidden></div>
+          <div class="form-actions">
+            <button id="eventoFormSave" class="btn-primary">Salvar</button>
+            <button id="eventoFormCancel" class="btn-secondary">Cancelar</button>
+          </div>
+        </div>
+
+        <div id="eventoItemFormWrap" class="form-card form-card-wide" hidden>
+          <h3 id="eventoItemFormTitle">Novo item</h3>
+          <input type="hidden" id="eventoItemFormEventoId">
+          <input type="hidden" id="eventoItemFormItemId">
+          <div class="form-row">
+            <div><label>Item</label><input id="eventoItemFormNome" type="text"></div>
+            <div><label>Fornecedor</label><input id="eventoItemFormFornecedor" type="text"></div>
+          </div>
+          <div class="form-row">
+            <div><label>Quantidade</label><input id="eventoItemFormQuantidade" type="number" step="1"></div>
+            <div><label>Observações</label><input id="eventoItemFormObservacoes" type="text"></div>
+          </div>
+          <label>Valor por mês (R$)</label>
+          <div class="feira-item-months" id="eventoItemFormMonths"></div>
+          <p class="muted">Total: <span id="eventoItemFormTotal">R$ 0,00</span></p>
+          <div id="eventoItemFormError" class="error" hidden></div>
+          <div class="form-actions">
+            <button id="eventoItemFormSave" class="btn-primary">Salvar item</button>
+            <button id="eventoItemFormCancel" class="btn-secondary">Cancelar</button>
+          </div>
+        </div>
+
+        <div id="eventosList"></div>
+        <p class="muted" id="eventosEmpty" hidden>Nenhum evento cadastrado ainda.</p>
       </section>
 
       <!-- 100ª rodada, pedido da Raquel: novo menu Pagamentos — Controle de

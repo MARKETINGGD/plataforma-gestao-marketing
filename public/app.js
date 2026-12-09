@@ -11854,8 +11854,19 @@
         <td>${it.arquivo ? `<a href="${it.arquivo.url}" target="_blank" rel="noopener">${escapeHtml(it.arquivo.name)}</a>` : '—'}</td>
         <td></td>
       `;
+      const actionsTd = tr.querySelector('td:last-child');
+      // Relatório de correções (pedido da Raquel: "o que a pessoa pediu,
+      // quem pediu e a página") -- só faz sentido pra planilha ligada a
+      // uma sessão de marcação de verdade (tem marcações pra listar); a
+      // planilha manual antiga não tem nada por trás pra mostrar.
+      if (it.catalogRevisaoSessaoId) {
+        const relatorioBtn = document.createElement('button');
+        relatorioBtn.className = 'btn-secondary';
+        relatorioBtn.textContent = 'Ver relatório';
+        relatorioBtn.onclick = () => abrirCatalogoRevisaoRelatorio(it);
+        actionsTd.appendChild(relatorioBtn);
+      }
       if (canEdit) {
-        const actionsTd = tr.querySelector('td:last-child');
         const editBtn = document.createElement('button');
         editBtn.textContent = 'Editar';
         editBtn.onclick = () => openCatalogoRevisaoForm(it);
@@ -11869,6 +11880,113 @@
       body.appendChild(tr);
     });
   }
+
+  // Relatório de correções da planilha automática (pedido da Raquel: "um
+  // relatório que mostre o que a pessoa pediu, que pediu e a página que
+  // esta a anotação"). Reaproveita a mesma rota já usada pelo visualizador
+  // (GET .../catalogo-revisao-sessoes/:id) -- ela já traz TODAS as
+  // marcações da sessão, de toda página, com autor/texto/página/data.
+  // Lista por ordem de página e, dentro da página, por ordem de criação.
+  // Inclui as 3 tipos de marcação (texto/desenho/risco) -- pros tipos sem
+  // texto usa o mesmo rótulo já usado no visualizador (ver
+  // catalogRevisaoAnotLabel), tipo "[Marcação de desenho]".
+  let catalogoRevisaoRelatorioAtual = null; // { tituloSessao, linhas } -- usado pelo botão de baixar PDF
+  async function abrirCatalogoRevisaoRelatorio(item) {
+    $('#catalogoRevisaoRelatorioTitle').textContent = `Relatório de correções — ${item.tituloSessao || ''}`;
+    $('#catalogoRevisaoRelatorioWrap').hidden = false;
+    $('#catalogoRevisaoFormWrap').hidden = true;
+    const body = $('#catalogoRevisaoRelatorioBody');
+    body.innerHTML = '';
+    $('#catalogoRevisaoRelatorioEmpty').hidden = true;
+    catalogoRevisaoRelatorioAtual = { tituloSessao: item.tituloSessao || '', linhas: [] };
+    try {
+      const data = await api('/api/produtos/catalogo-revisao-sessoes/' + item.catalogRevisaoSessaoId);
+      const anotacoes = (data.anotacoes || []).slice().sort((a, b) => (a.page - b.page) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+      $('#catalogoRevisaoRelatorioEmpty').hidden = anotacoes.length > 0;
+      catalogoRevisaoRelatorioAtual.linhas = anotacoes.map((a) => ({
+        pagina: a.page,
+        quemPediu: a.autorNome || '',
+        oQuePediu: catalogRevisaoAnotLabel(a),
+        quando: catalogRevisaoFmtQuando(a.createdAt)
+      }));
+      catalogoRevisaoRelatorioAtual.linhas.forEach((l) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${l.pagina}</td>
+          <td>${escapeHtml(l.quemPediu)}</td>
+          <td>${escapeHtml(l.oQuePediu)}</td>
+          <td>${escapeHtml(l.quando)}</td>
+        `;
+        body.appendChild(tr);
+      });
+    } catch (e) { alert(e.message); }
+  }
+  $('#catalogoRevisaoRelatorioFechar').onclick = () => { $('#catalogoRevisaoRelatorioWrap').hidden = true; };
+  // Baixa o MESMO relatório mostrado na tela em PDF (tabela simples --
+  // diferente do "Baixar PDF com correções" do visualizador, que desenha
+  // as marcações em cima da imagem do catálogo). Monta o PDF na mão
+  // (texto + linhas) porque só o jsPDF puro está disponível aqui (sem
+  // plugin de tabela/autoTable vendorizado).
+  $('#catalogoRevisaoRelatorioPdfBtn').onclick = async () => {
+    if (!catalogoRevisaoRelatorioAtual || !catalogoRevisaoRelatorioAtual.linhas.length) {
+      alert('Nenhuma marcação pra incluir no relatório.');
+      return;
+    }
+    try {
+      await ensureJsPdfLoaded();
+    } catch (e) {
+      alert('Não consegui carregar a biblioteca de PDF. Confira sua internet e tente de novo.');
+      return;
+    }
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+    const marginX = 40;
+    const colX = { pagina: marginX, quemPediu: marginX + 45, oQuePediu: marginX + 190, quando: pageW - marginX - 95 };
+    const colWidth = { quemPediu: 140, oQuePediu: pageW - marginX - 95 - (marginX + 190) - 10 };
+    let y = 50;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(30, 30, 28);
+    doc.text('Relatório de correções', marginX, y); y += 20;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(90, 85, 78);
+    doc.text(catalogoRevisaoRelatorioAtual.tituloSessao || '', marginX, y); y += 14;
+    doc.setFontSize(9); doc.text('Gerado em ' + new Date().toLocaleDateString('pt-BR') + ' às ' + new Date().toLocaleTimeString('pt-BR'), marginX, y); y += 20;
+    function header() {
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(255, 255, 255);
+      doc.setFillColor(90, 70, 190);
+      doc.rect(marginX, y - 11, pageW - marginX * 2, 16, 'F');
+      doc.text('Página', colX.pagina + 3, y);
+      doc.text('Quem pediu', colX.quemPediu + 3, y);
+      doc.text('O que pediu', colX.oQuePediu + 3, y);
+      doc.text('Quando', colX.quando + 3, y);
+      y += 14;
+      doc.setTextColor(30, 30, 28);
+    }
+    header();
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+    catalogoRevisaoRelatorioAtual.linhas.forEach((l) => {
+      const oQuePediuLines = doc.splitTextToSize(l.oQuePediu || '', colWidth.oQuePediu);
+      const quemPediuLines = doc.splitTextToSize(l.quemPediu || '', colWidth.quemPediu);
+      const rowLines = Math.max(1, oQuePediuLines.length, quemPediuLines.length);
+      const rowHeight = rowLines * 11 + 6;
+      if (y + rowHeight > pageH - 40) {
+        doc.addPage();
+        y = 50;
+        header();
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+      }
+      doc.text(String(l.pagina), colX.pagina + 3, y);
+      doc.text(quemPediuLines, colX.quemPediu + 3, y);
+      doc.text(oQuePediuLines, colX.oQuePediu + 3, y);
+      doc.text(l.quando || '', colX.quando + 3, y);
+      y += rowHeight;
+      doc.setDrawColor(225, 222, 215);
+      doc.line(marginX, y - 4, pageW - marginX, y - 4);
+    });
+    const nomeArquivo = 'relatorio-correcoes-' + (catalogoRevisaoRelatorioAtual.tituloSessao || 'catalogo').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') + '.pdf';
+    doc.save(nomeArquivo);
+  };
+
   // Linhas de pessoa dinâmicas (+ Adicionar pessoa) -- sempre pelo menos 1
   // linha visível, nunca deixa remover a última (senão o form fica sem
   // nenhuma pessoa pra digitar).

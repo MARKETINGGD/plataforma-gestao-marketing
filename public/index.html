@@ -3425,6 +3425,31 @@
         </table>
         <p class="muted" id="catalogoRevisaoEmpty" hidden>Nenhuma planilha de revisão cadastrada ainda.</p>
 
+        <!-- Relatório de correções (158ª rodada, continuação): pedido da
+             Raquel -- "um relatório que mostre o que a pessoa pediu, quem
+             pediu e a página que está a anotação". Lista TODAS as
+             marcações da sessão ligada à planilha (texto, desenho,
+             risco/tachado), com página + autor + o pedido, e dá pra
+             baixar em PDF (relatório em tabela, diferente do PDF "com
+             correções" que mostra as marcações desenhadas em cima da
+             imagem). Ver abrirCatalogoRevisaoRelatorio em app.js. -->
+        <div id="catalogoRevisaoRelatorioWrap" class="form-card" hidden>
+          <div class="view-toolbar">
+            <h3 id="catalogoRevisaoRelatorioTitle">Relatório de correções</h3>
+            <div class="view-toolbar-actions">
+              <button class="btn-secondary" id="catalogoRevisaoRelatorioPdfBtn" type="button">⬇ Baixar em PDF</button>
+              <button class="btn-secondary" id="catalogoRevisaoRelatorioFechar" type="button">Fechar</button>
+            </div>
+          </div>
+          <table class="data-table">
+            <thead>
+              <tr><th>Página</th><th>Quem pediu</th><th>O que pediu</th><th>Quando</th></tr>
+            </thead>
+            <tbody id="catalogoRevisaoRelatorioBody"></tbody>
+          </table>
+          <p class="muted" id="catalogoRevisaoRelatorioEmpty" hidden>Nenhuma marcação feita ainda nessa revisão.</p>
+        </div>
+
         <!-- 158ª rodada, pedido da Raquel: "preciso que [a Revisão
              Catálogo] tenha de alguma forma como subir o arquivo do
              catálogo a ser revisado e que esse link possa ser enviado

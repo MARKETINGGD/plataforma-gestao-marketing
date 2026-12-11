@@ -1395,6 +1395,22 @@ router.post('/', requireAuth, (req, res) => {
   };
   db.get('demandas').push(demanda).write();
   logAudit({ user: req.user, entityType: 'demanda', entityId: demanda.id, entityLabel: demanda.title, action: 'create', meta: { visibility: demanda.visibility } });
+  // Pedido da Raquel: "No email de todos, devem vir notificações além da
+  // nova senha, apenas notificações quando a demanda estiver atrasada e
+  // quando for criada uma nova demanda." -- avisa (recado + push + e-mail)
+  // quem foi marcado na demanda nova, perguntado e confirmado com ela que
+  // é só quem foi marcado, não o quadro inteiro. Nunca avisa quem CRIOU a
+  // própria demanda (senão toda tarefa pessoal, criada só pra si mesma,
+  // geraria um e-mail de "nova demanda" sobre a própria tarefa).
+  const avisarCriacao = finalAssigneeIds.filter((id) => id !== req.user.id);
+  if (avisarCriacao.length > 0) {
+    createAutoRecado({
+      recipientIds: avisarCriacao,
+      text: `Aviso Papoi: você foi marcado(a) na nova demanda "${demanda.title}".`,
+      kind: 'demanda_criada',
+      emailSubject: `Nova demanda -- ${demanda.title}`
+    });
+  }
   res.json({ demanda: serialize(demanda, req.user.id) });
 });
 
@@ -1567,12 +1583,20 @@ router.put('/:id', requireAuth, (req, res) => {
   // desse bloco poder ser sobrescrito mais abaixo) precisa voltar pro
   // Agendamento de origem também -- ver bloco de sincronização no fim
   // desta rota.
+  // Rodada seguinte à 112ª (que tinha restrito isto a admin/gerente/
+  // coordenador(a)): pedido literal da Raquel, revertendo a própria regra
+  // de antes -- "preciso que qualquer um possa alterar a data de entrega
+  // de uma demanda e que venha um aviso para a gerente e a coordenadora,
+  // quando isso acontecer. Dizendo quem fez a mudança e de qual demanda."
+  // `canChangeDueDate` continua existindo (ver função acima) só porque a
+  // 158ª rodada passou a reaproveitá-la pra decidir quem pode EXCLUIR uma
+  // demanda -- aqui, pra TROCAR a data, não há mais checagem nenhuma;
+  // qualquer pessoa com acesso ao card pode mudar. O aviso pra gerente/
+  // coordenadora (recado + e-mail) é disparado mais abaixo, depois da
+  // gravação, comparando a data antiga com `updates.dueDate`.
   let manualDueDateValue;
   if (dueDate !== undefined) {
     const novaDueDate = dueDate || null;
-    if (novaDueDate !== (demanda.dueDate || null) && !canChangeDueDate(req)) {
-      return res.status(403).json({ error: 'Só admin, gerente ou coordenador(a) podem alterar a data de entrega.' });
-    }
     updates.dueDate = novaDueDate;
     manualDueDateValue = novaDueDate;
   }
@@ -1802,6 +1826,32 @@ router.put('/:id', requireAuth, (req, res) => {
   }
 
   const details = describeChanges(demanda, updates);
+  // Pedido da Raquel (ver comentário acima, na liberação de
+  // `canChangeDueDate`): avisa gerente/coordenador(a)/admin (recado + push
+  // + e-mail) sempre que a data de entrega muda de verdade, dizendo quem
+  // fez a mudança e de qual demanda. Não avisa a própria pessoa que fez a
+  // mudança, caso ela mesma já seja gerente/coordenadora/admin (senão ela
+  // receberia um aviso sobre a própria ação). Precisa ser calculado AQUI,
+  // antes do `.assign(updates).write()` logo abaixo -- `demanda` e o
+  // registro gravado no lowdb são o MESMO objeto em memória, então depois
+  // do assign() ambos já apontam pra data NOVA; comparar depois do write
+  // nunca detectaria mudança nenhuma (mesmo motivo por que
+  // `manualDueDateValue`/`manualNetworkValue`, mais abaixo, são capturados
+  // antes do write também).
+  if (updates.dueDate !== undefined && updates.dueDate !== (demanda.dueDate || null)) {
+    const avisarDataEntrega = demandaApproverIds().filter((id) => id !== req.user.id);
+    if (avisarDataEntrega.length > 0) {
+      const demandaTituloAviso = updates.title !== undefined ? updates.title : demanda.title;
+      const dataAntiga = demanda.dueDate || 'sem data';
+      const dataNova = updates.dueDate || 'sem data';
+      createAutoRecado({
+        recipientIds: avisarDataEntrega,
+        text: `Aviso Papoi: ${req.user.name} alterou a data de entrega da demanda "${demandaTituloAviso}" de ${dataAntiga} para ${dataNova}.`,
+        kind: 'demanda_data_entrega_alterada',
+        emailSubject: `Data de entrega alterada -- ${demandaTituloAviso}`
+      });
+    }
+  }
   db.get('demandas').find({ id: req.params.id }).assign(updates).write();
   logAudit({ user: req.user, entityType: 'demanda', entityId: demanda.id, entityLabel: updates.title || demanda.title, action: 'update', details, meta: { visibility: demanda.visibility } });
   // 99ª rodada, pedido explícito da Raquel: "a mudança deve ocorrer em

@@ -144,15 +144,35 @@ const eventosStorage = multer.diskStorage({
     cb(null, Date.now() + '-' + safe);
   }
 });
-// Mesma restrição de tipo já usada em Lançamentos/Comunicados/Revisão de
-// Catálogo (routes/produtos.js) -- aceita só imagem ou PDF, nunca .html
-// (risco de XSS armazenado se servido depois).
-function documentoOuImagemFileFilter(req, file, cb) {
-  const tipoOk = (file.mimetype && file.mimetype.startsWith('image/')) || file.mimetype === 'application/pdf';
+// Pedido da Raquel (rodada seguinte à que criou Feiras e Eventos): "preciso
+// de um local... com documentos" -- a seção Arquivos de cada evento já existe
+// (ver POST abaixo), mas até aqui só aceitava imagem/PDF (mesma restrição
+// de Lançamentos/Comunicados/Revisão de Catálogo, routes/produtos.js).
+// Diferente daqueles três (comprovantes financeiros), aqui o pedido é por
+// "documentos" de verdade -- Word, Excel, PowerPoint, texto/CSV e zip
+// também entram. Continua bloqueando .html e qualquer outro tipo (risco de
+// XSS armazenado se servido depois) -- só essa lista ampliada de
+// documento/imagem/PDF, nunca "qualquer arquivo".
+function documentoAmploOuImagemFileFilter(req, file, cb) {
+  const DOCUMENTO_MIMETYPES = [
+    'application/pdf',
+    'application/msword', // .doc
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document', // .docx
+    'application/vnd.ms-excel', // .xls
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', // .xlsx
+    'application/vnd.ms-powerpoint', // .ppt
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation', // .pptx
+    'text/csv',
+    'text/plain',
+    'application/rtf',
+    'application/zip',
+    'application/x-zip-compressed'
+  ];
+  const tipoOk = (file.mimetype && file.mimetype.startsWith('image/')) || DOCUMENTO_MIMETYPES.includes(file.mimetype);
   if (tipoOk) return cb(null, true);
-  cb(new Error('Tipo de arquivo não permitido -- envie apenas imagens ou PDF.'));
+  cb(new Error('Tipo de arquivo não permitido -- envie imagens, PDF, Word, Excel, PowerPoint, texto/CSV ou zip.'));
 }
-const uploadEventoArquivo = multer({ storage: eventosStorage, limits: { fileSize: 1024 * 1024 * 1024 }, fileFilter: documentoOuImagemFileFilter }); // 1GB
+const uploadEventoArquivo = multer({ storage: eventosStorage, limits: { fileSize: 1024 * 1024 * 1024 }, fileFilter: documentoAmploOuImagemFileFilter }); // 1GB
 
 function validUrl(v) {
   const s = str(v);

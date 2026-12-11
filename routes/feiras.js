@@ -77,9 +77,19 @@ function sanitizeItem(body, existing) {
   return it;
 }
 
+// 159ª rodada, pedido da Raquel: "mas ele pede fluxo, quando n envolve
+// pagamento, n precisa ter" -- fluxo vazio (nenhum escolhido) agora é um
+// valor válido, e significa "essa feira não lança nada no Budget" (ver
+// createBudgetEntriesForItem abaixo, que passa a pular a criação de
+// lançamento quando feira.fluxo estiver vazio). Só cai no 1º fluxo da
+// marca quando vier um valor que não é nem vazio nem um fluxo válido
+// (ex.: resquício de uma marca trocada) -- nunca mais força um fluxo em
+// quem explicitamente não escolheu nenhum.
 function fluxoValido(brand, fluxo) {
+  const fluxoTrim = str(fluxo);
+  if (!fluxoTrim) return '';
   const lista = FLUXOS_BY_BRAND[brand] || [];
-  return lista.includes(fluxo) ? fluxo : (lista[0] || '');
+  return lista.includes(fluxoTrim) ? fluxoTrim : (lista[0] || '');
 }
 
 // ---------- Sincronia com o Budget (budgetEntries) ----------
@@ -93,6 +103,11 @@ function removeBudgetEntriesForItem(item) {
   });
 }
 function createBudgetEntriesForItem(feira, item, req) {
+  // 159ª rodada: feira sem fluxo (agora opcional, pedido da Raquel) não
+  // lança nada no Budget -- nunca cria um lançamento com `category`
+  // vazia/undefined, que quebraria as telas que ordenam/agrupam por
+  // categoria (ver budgetEntries.sort/groupBy no app.js).
+  if (!feira.fluxo) return [];
   const now = new Date().toISOString();
   const ids = [];
   (item.valores || []).forEach((valor, idx) => {

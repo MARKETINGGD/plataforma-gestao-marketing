@@ -2952,7 +2952,11 @@
     // sozinha, sem precisar mexer em nada (checagem por data, igual ao
     // pool de frases em homeGreetingsPool()).
     const mostrarToucaNatal = todaySaoPauloStr() <= '2026-12-31';
-    const TOUCA_NATAL_SVG = '<svg viewBox="0 0 28 24" width="26" height="22" xmlns="http://www.w3.org/2000/svg"><path d="M5 17 C4 7 15 2 23 4 C25.5 4.6 25 7.5 21.5 8 L6.5 10.5 C5 10.8 5 13 5 17 Z" fill="#E53935"/><circle cx="23.5" cy="5" r="3.2" fill="#FAFAFA"/><rect x="2" y="14" width="22" height="7" rx="3.5" fill="#FAFAFA"/></svg>';
+    // Redesenhada (pedido da Raquel: "a touquinha ficou feia, deixe mais
+    // bonitinha, parecido com a touquinha" de referência que ela mandou)
+    // -- gorrinho vermelho caído pro lado com barra de pelinho branca na
+    // base e pompom branco na pontinha, em vez do triângulo fino de antes.
+    const TOUCA_NATAL_SVG = '<svg viewBox="0 0 36 32" width="34" height="30" xmlns="http://www.w3.org/2000/svg"><path d="M5 22 C2 10 10 2 20 3 C26 3.5 29 7 25 10.5 C21 14 14 11 10 16 C7 19 6 21 5 22 Z" fill="#E8392F"/><rect x="1" y="19" width="26" height="9" rx="4.5" fill="#FAFAFA"/><circle cx="27" cy="8" r="6" fill="#FAFAFA"/></svg>';
     wrap.innerHTML = rows.map((r, idx) => {
       const barH = Math.max(10, Math.round(BASE_BAR_H * (r.count / maxCount)));
       const isChamp = r.count > 0 && r.count === topCount;
@@ -2971,8 +2975,7 @@
       return `
         <div class="reis-bar-col" title="${r.fullName}: ${r.count} demanda${r.count === 1 ? '' : 's'} concluída${r.count === 1 ? '' : 's'} este mês">
           <div class="reis-bar-photo${r.photoUrl ? '' : ' reis-bar-photo-fallback'}${isChamp ? ' reis-bar-photo-champ' : ''}" style="${photoStyle}">
-            ${mostrarToucaNatal ? `<span class="reis-touca-natal">${TOUCA_NATAL_SVG}</span>` : ''}
-            ${isChamp ? '<span class="reis-crown">👑</span>' : ''}
+            ${mostrarToucaNatal ? `<span class="reis-touca-natal">${TOUCA_NATAL_SVG}</span>` : (isChamp ? '<span class="reis-crown">👑</span>' : '')}
             ${r.photoUrl ? '' : initials}
           </div>
           <div class="reis-bar-value">${r.count}</div>
@@ -14665,8 +14668,14 @@
   async function fillFeiraFluxoSelect(brand, selected) {
     const fluxos = await feirasFluxosFor(brand);
     const sel = $('#feiraFormFluxo');
-    sel.innerHTML = fluxos.map((f) => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join('');
-    if (selected) sel.value = selected;
+    // 159ª rodada, pedido da Raquel: "mas ele pede fluxo, quando n
+    // envolve pagamento, n precisa ter" -- opção em branco no topo, pra
+    // quem não quer vincular a feira a nenhum fluxo do Budget (ela
+    // simplesmente não lança nada lá; ver fluxoValido() no backend).
+    const opcoes = ['<option value="">Nenhum (não envolve pagamento)</option>']
+      .concat(fluxos.map((f) => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`));
+    sel.innerHTML = opcoes.join('');
+    sel.value = selected || '';
   }
   $('#feiraNewBtn').onclick = () => openFeiraForm(null);
   $('#feiraFormCancel').onclick = () => { $('#feiraFormWrap').hidden = true; };

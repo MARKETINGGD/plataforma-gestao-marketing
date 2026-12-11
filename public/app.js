@@ -2956,7 +2956,7 @@
     // bonitinha, parecido com a touquinha" de referência que ela mandou)
     // -- gorrinho vermelho caído pro lado com barra de pelinho branca na
     // base e pompom branco na pontinha, em vez do triângulo fino de antes.
-    const TOUCA_NATAL_SVG = '<svg viewBox="0 0 36 32" width="34" height="30" xmlns="http://www.w3.org/2000/svg"><path d="M3 26 C-1 12 8 1 20 2 C29 2.7 34 7 30 11 C27 14 22 10 18 14 C12 19 7 22 3 26 Z" fill="#E8392F"/><rect x="0" y="23" width="28" height="7" rx="3.5" fill="#FAFAFA"/><circle cx="30" cy="10" r="5.5" fill="#FAFAFA"/></svg>';
+    const TOUCA_NATAL_SVG = '<svg viewBox="0 0 36 32" width="34" height="30" xmlns="http://www.w3.org/2000/svg"><path d="M1 23 C-3 10 6 1 17 1 C27 2 34 7 32 14 C30 19 25 21 19 21 C12 22 5 23 1 23 Z" fill="#E8392F"/><rect x="-1" y="21" width="29" height="8" rx="4" fill="#FAFAFA"/><circle cx="31" cy="9" r="5.5" fill="#FAFAFA"/></svg>';
     wrap.innerHTML = rows.map((r, idx) => {
       const barH = Math.max(10, Math.round(BASE_BAR_H * (r.count / maxCount)));
       const isChamp = r.count > 0 && r.count === topCount;

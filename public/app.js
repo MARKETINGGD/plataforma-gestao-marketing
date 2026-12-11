@@ -12471,6 +12471,13 @@
     // Coordenador(a)/Designer/admin pode agir (marcando como feita, nunca
     // excluindo -- ver requireCatalogRevisaoResolver no backend).
     let myAuthorTokens = new Map();
+    // IDs de marcação cuja caixinha de edição (botão "Editar") está aberta
+    // nesta tela agora -- enquanto tiver algum id aqui, o poll de 5 em 5s
+    // (pollOnce, abaixo) não pode chamar renderSidebarList(), senão
+    // substitui a caixinha de edição no meio da digitação e perde o que a
+    // pessoa já tinha escrito (mesmo cuidado que já existia pro form de
+    // nova marcação, via a checagem de `textoFormEl` no pollOnce).
+    let editingAnotacaoIds = new Set();
     let page = 1;
     let tool = 'desenho';
     let cor = CATALOG_REVISAO_CORES[0];
@@ -12928,6 +12935,85 @@
           };
           div.appendChild(delBtn);
         }
+        // Editar: mesma janela da exclusão acima (só pra quem escreveu,
+        // só nesta mesma sessão de tela aberta, nunca depois de marcada
+        // como feita) -- só faz sentido pra correção escrita (tipo
+        // 'texto'; desenho/risco não tem texto pra editar). 159ª rodada,
+        // pedido da Raquel: "deixe ter a opção de editar ele, após
+        // escrever. Desde que seja na mesma correção, se a pessoa fechar
+        // o link, n deve mais conseguir editar".
+        if (!a.resolvido && a.tipo === 'texto' && myAuthorTokens.has(a.id) && opts.editAnotacao) {
+          const textoPreviewEl = div.querySelector('.texto-preview');
+          const editBtn = document.createElement('button');
+          editBtn.className = 'btn-secondary';
+          editBtn.textContent = 'Editar';
+          editBtn.style.marginLeft = '6px';
+          editBtn.onclick = () => {
+            if (!textoPreviewEl || textoPreviewEl.dataset.editing === '1') return;
+            textoPreviewEl.dataset.editing = '1';
+            editingAnotacaoIds.add(a.id);
+            const textoOriginal = a.texto || '';
+            textoPreviewEl.innerHTML = '';
+            const textarea = document.createElement('textarea');
+            textarea.rows = 3;
+            textarea.style.display = 'block';
+            textarea.style.width = '200px';
+            textarea.style.fontSize = '12.5px';
+            textarea.style.fontFamily = 'inherit';
+            textarea.style.border = '1px solid var(--border)';
+            textarea.style.borderRadius = '4px';
+            textarea.style.padding = '4px';
+            textarea.value = textoOriginal;
+            const btnRow = document.createElement('div');
+            btnRow.style.display = 'flex';
+            btnRow.style.gap = '6px';
+            btnRow.style.marginTop = '4px';
+            const salvarBtn = document.createElement('button');
+            salvarBtn.type = 'button';
+            salvarBtn.className = 'btn-primary';
+            salvarBtn.textContent = 'Salvar';
+            salvarBtn.style.padding = '4px 8px';
+            salvarBtn.style.fontSize = '12px';
+            salvarBtn.style.width = 'auto';
+            salvarBtn.style.flex = '0 0 auto';
+            const cancelarBtn = document.createElement('button');
+            cancelarBtn.type = 'button';
+            cancelarBtn.className = 'btn-secondary';
+            cancelarBtn.textContent = 'Cancelar';
+            cancelarBtn.style.padding = '4px 8px';
+            cancelarBtn.style.fontSize = '12px';
+            cancelarBtn.style.width = 'auto';
+            cancelarBtn.style.flex = '0 0 auto';
+            cancelarBtn.onclick = () => {
+              editingAnotacaoIds.delete(a.id);
+              renderSidebarList();
+            };
+            salvarBtn.onclick = async () => {
+              const novoTexto = textarea.value.trim();
+              if (!novoTexto) return;
+              try {
+                const updated = await opts.editAnotacao(a.id, novoTexto, myAuthorTokens.get(a.id));
+                editingAnotacaoIds.delete(a.id);
+                anotacoes = anotacoes.map((x) => (x.id === updated.id ? updated : x));
+                redrawOverlay();
+                renderSidebarList();
+              } catch (e) {
+                // não tira de editingAnotacaoIds nem reconstrói a lista --
+                // a caixinha de edição continua aberta com o texto que a
+                // pessoa já digitou, pra ela poder tentar "Salvar" de novo
+                // (mesmo padrão de erro do resolver/excluir acima, só que
+                // aqui também precisa preservar o texto não salvo).
+                showError(e.message);
+              }
+            };
+            btnRow.appendChild(salvarBtn);
+            btnRow.appendChild(cancelarBtn);
+            textoPreviewEl.appendChild(textarea);
+            textoPreviewEl.appendChild(btnRow);
+            textarea.focus();
+          };
+          div.appendChild(editBtn);
+        }
         // "Joia"/reação + resposta -- só faz sentido pra correção escrita
         // (tipo 'texto'); pedido da Raquel pra quem revisa poder
         // concordar com a correção do colega (👍) ou dar sua própria
@@ -13037,7 +13123,12 @@
 
     // ---- polling "tempo real" ----
     async function pollOnce() {
-      if (destroyed || drawingPoints || textoFormEl) return;
+      // editingAnotacaoIds.size > 0: tem uma caixinha de "Editar" aberta
+      // na tela agora -- não pode reconstruir a lista lateral no meio da
+      // digitação, senão o poll (a cada 5s) apaga o que a pessoa já
+      // escreveu antes de clicar "Salvar" (mesmo cuidado que já existia
+      // pro form de nova marcação, com `textoFormEl`).
+      if (destroyed || drawingPoints || textoFormEl || editingAnotacaoIds.size > 0) return;
       try {
         const fresh = await opts.reload();
         const rotacaoAntes = paginaRotacao();
@@ -13089,6 +13180,7 @@
         autorLabel: currentUser ? currentUser.name : '',
         createAnotacao: (payload) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes`, { method: 'POST', body: JSON.stringify(payload) }),
         deleteAnotacao: (anotacaoId, authorToken) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes/${anotacaoId}`, { method: 'DELETE', body: JSON.stringify({ authorToken }) }),
+        editAnotacao: (anotacaoId, texto, authorToken) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes/${anotacaoId}`, { method: 'PUT', body: JSON.stringify({ texto, authorToken }) }).then((r) => r.anotacao),
         resolverAnotacao: (anotacaoId, resolvido) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes/${anotacaoId}/resolver`, { method: 'PUT', body: JSON.stringify({ resolvido }) }).then((r) => r.anotacao),
         reagirAnotacao: (anotacaoId) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes/${anotacaoId}/reagir`, { method: 'POST' }).then((r) => r.anotacao),
         responderAnotacao: (anotacaoId, texto) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes/${anotacaoId}/respostas`, { method: 'POST', body: JSON.stringify({ texto }) }).then((r) => r.anotacao),
@@ -13138,6 +13230,10 @@
           `/api/produtos/catalogo-revisao-sessoes/public/${encodeURIComponent(shareToken)}/anotacoes/${anotacaoId}`,
           { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ authorToken }) }
         ),
+        editAnotacao: (anotacaoId, texto, authorToken) => catalogRevisaoPublicFetch(
+          `/api/produtos/catalogo-revisao-sessoes/public/${encodeURIComponent(shareToken)}/anotacoes/${anotacaoId}`,
+          { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nome: catalogRevisaoPublicNome, setor: catalogRevisaoPublicSetor, texto, authorToken }) }
+        ).then((r) => r.anotacao),
         resolverAnotacao: null,
         reagirAnotacao: (anotacaoId) => catalogRevisaoPublicFetch(
           `/api/produtos/catalogo-revisao-sessoes/public/${encodeURIComponent(shareToken)}/anotacoes/${anotacaoId}/reagir`,

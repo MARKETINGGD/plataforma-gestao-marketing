@@ -1300,8 +1300,34 @@ function serializeCatalogRevisaoAnotacao(a, viewerKey) {
     resolvidoPorNome: a.resolvidoPorNome || null,
     reacoesCount: reacoes.length,
     jaReagiu: viewerKey ? reacoes.some((r) => r.viewerKey === viewerKey) : false,
-    respostas: (a.respostas || []).map((r) => ({ id: r.id, texto: r.texto, autorNome: r.autorNome, createdAt: r.createdAt }))
+    respostas: (a.respostas || []).map((r) => ({ id: r.id, texto: r.texto, autorNome: r.autorNome, createdAt: r.createdAt })),
+    editadoEm: a.editadoEm || null
   };
+}
+
+// Edição do PRÓPRIO texto de uma marcação do tipo 'texto' -- mesma regra do
+// authorToken já usada na exclusão (ver comentário logo abaixo, na rota de
+// exclusão): só quem escreveu, só enquanto ainda está com a mesma revisão
+// aberta na tela (o authorToken fica só em memória no navegador), e nunca
+// depois de a marcação já ter sido concluída. 159ª rodada, pedido da
+// Raquel: "deixe ter a opção de editar ele, após escrever. Desde que seja
+// na mesma correção, se a pessoa fechar o link, n deve mais conseguir
+// editar".
+function editarTextoAnotacao(req, res, { anotacaoId, sessaoId, viewerKey, auditUser, auditDetails }) {
+  const anotacao = db.get('catalogRevisaoAnotacoes').find({ id: anotacaoId, sessaoId }).value();
+  if (!anotacao) return res.status(404).json({ error: 'Marcação não encontrada.' });
+  if (anotacao.tipo !== 'texto') return res.status(400).json({ error: 'Só é possível editar marcações de texto (correções escritas).' });
+  if (anotacao.resolvido) return res.status(403).json({ error: 'Esta marcação já foi concluída e não pode mais ser editada.' });
+  const authorToken = str((req.body || {}).authorToken);
+  if (!authorToken || authorToken !== anotacao.authorToken) {
+    return res.status(403).json({ error: 'Você só pode editar uma marcação enquanto estiver com a revisão aberta, sem ter fechado a tela.' });
+  }
+  const texto = str((req.body || {}).texto);
+  if (!texto) return res.status(400).json({ error: 'Escreva o texto da marcação.' });
+  db.get('catalogRevisaoAnotacoes').find({ id: anotacaoId }).assign({ texto, editadoEm: new Date().toISOString() }).write();
+  const atualizada = db.get('catalogRevisaoAnotacoes').find({ id: anotacaoId }).value();
+  logAudit({ user: auditUser, entityType: 'catalogoRevisaoAnotacao', entityId: atualizada.id, entityLabel: `página ${atualizada.page}`, action: 'editar', details: auditDetails || undefined });
+  res.json({ anotacao: serializeCatalogRevisaoAnotacao(atualizada, viewerKey) });
 }
 
 function validAnotacaoBody(b, existingSession) {
@@ -1383,6 +1409,12 @@ router.delete('/catalogo-revisao-sessoes/:id/anotacoes/:anotacaoId', requireAuth
   db.get('catalogRevisaoAnotacoes').remove({ id: req.params.anotacaoId }).write();
   logAudit({ user: req.user, entityType: 'catalogoRevisaoAnotacao', entityId: anotacao.id, entityLabel: `página ${anotacao.page}`, action: 'excluir' });
   res.json({ ok: true });
+});
+
+// Edição da PRÓPRIA marcação de texto, mesma janela de "enquanto a revisão
+// segue aberta na tela" da exclusão acima (ver editarTextoAnotacao).
+router.put('/catalogo-revisao-sessoes/:id/anotacoes/:anotacaoId', requireAuth, (req, res) => {
+  editarTextoAnotacao(req, res, { anotacaoId: req.params.anotacaoId, sessaoId: req.params.id, viewerKey: `u:${req.user.id}`, auditUser: req.user });
 });
 
 router.put('/catalogo-revisao-sessoes/:id/anotacoes/:anotacaoId/resolver', requireAuth, requireCatalogRevisaoResolver, (req, res) => {
@@ -1508,6 +1540,22 @@ router.delete('/catalogo-revisao-sessoes/public/:token/anotacoes/:anotacaoId', (
   db.get('catalogRevisaoAnotacoes').remove({ id: req.params.anotacaoId }).write();
   logAudit({ user: { id: null, name: anotacao.autorNome }, entityType: 'catalogoRevisaoAnotacao', entityId: anotacao.id, entityLabel: `página ${anotacao.page}`, action: 'excluir', details: 'Marcação excluída por visitante via link externo.' });
   res.json({ ok: true });
+});
+
+router.put('/catalogo-revisao-sessoes/public/:token/anotacoes/:anotacaoId', (req, res) => {
+  const link = shareLinks.findByToken(req.params.token);
+  if (!link || link.resource !== 'catalogRevisao') return res.status(404).json({ error: 'Link inválido ou desativado.' });
+  if (link.mode !== 'edicao') return res.status(403).json({ error: 'Este link não permite marcar correções.' });
+  const nomeTrim = str((req.body || {}).nome);
+  const setorTrim = str((req.body || {}).setor);
+  const viewerKey = (nomeTrim && setorTrim) ? `v:${nomeTrim}|${setorTrim}` : null;
+  editarTextoAnotacao(req, res, {
+    anotacaoId: req.params.anotacaoId,
+    sessaoId: link.scopeKey,
+    viewerKey,
+    auditUser: { id: null, name: nomeTrim && setorTrim ? `${nomeTrim} (${setorTrim}) -- via link externo` : 'visitante via link externo' },
+    auditDetails: 'Marcação editada por visitante via link externo.'
+  });
 });
 
 // "Joia" e resposta no link externo (visitante, sem login) -- mesma regra

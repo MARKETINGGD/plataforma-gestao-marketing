@@ -10,8 +10,33 @@ const { sendPushToUsers } = require('../utils/webPush');
 // 109ª rodada, pedido da Raquel: "...recados dos colegas (somente para
 // quem recebeu o recado)" -- 3º canal de notificação, ver utils/mailer.js.
 const { sendEmailToUsers } = require('../utils/mailer');
+// 159ª rodada, pedido da Raquel: "deixe ele configurado com a id visual
+// do papoi" -- o mesmo template de e-mail usado hoje só pela senha nova
+// (routes/auth.js, 158ª rodada) passa a valer pra TODO e-mail automático
+// que sai daqui (pedido de ajuste, post reprovado, afastamento, nova
+// demanda, data de entrega alterada).
+const { renderBrandedEmail, papoiLogoAttachment } = require('../utils/emailTemplate');
 
 const router = express.Router();
+
+// Mesmo padrão já duplicado em routes/auth.js, routes/socialAccounts.js,
+// utils/tiktokPublisher.js etc. (convenção do projeto: evitar require
+// cruzado entre routes/utils só por causa de uma constante).
+const APP_BASE_URL = (process.env.PAPOI_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
+
+// Nenhum helper de escape de HTML existia no projeto (lodash está
+// disponível só como dependência transitiva, não declarada em
+// package.json) -- esse aqui protege o e-mail em HTML de qualquer caractere
+// especial que venha de texto digitado por usuário (título de demanda/post,
+// nome de pessoa) antes de entrar no corpo do e-mail automático.
+function escapeHtml(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 // Mural de recados da tela Início — mensagens coloridas (como as etiquetas
 // de Demandas) endereçadas a pessoas específicas, que aparecem pra elas
@@ -208,7 +233,13 @@ function createAutoRecado({ recipientIds, text, postTitle, postBrand, postNetwor
   sendPushToUsers(ids, { title: 'Papoi', body: text, tag: 'papoi-recado-' + recado.id });
   if (emailSubject) {
     const emailIds = emailRecipientIds ? validUserIds(emailRecipientIds) : ids;
-    sendEmailToUsers(emailIds, { subject: emailSubject, text });
+    // 159ª rodada: mesmo aviso em texto simples de sempre (`text`, usado
+    // como fallback por quem o cliente de e-mail não renderiza HTML) +
+    // agora também na identidade visual da Papoi (degradê + logo), igual
+    // ao e-mail de senha nova.
+    const bodyHtml = `<p style="margin:0;">${escapeHtml(text).replace(/\n/g, '<br>')}</p>`;
+    const htmlBranded = renderBrandedEmail({ bodyHtml, cta: { text: 'Abrir a Papoi', url: APP_BASE_URL } });
+    sendEmailToUsers(emailIds, { subject: emailSubject, text, html: htmlBranded, attachments: [papoiLogoAttachment()] });
   }
   return recado;
 }

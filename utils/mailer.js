@@ -19,9 +19,12 @@
 // Amazon SES, etc.), sem prender a Papoi a um fornecedor específico --
 // só muda o valor das variáveis de ambiente abaixo.
 //
-// Variáveis de ambiente esperadas (nenhuma configurada ainda em
-// produção -- ver claude/PLATAFORMA-UNIFICADA-HANDOFF.md, Pendência
-// 42, "E-mail de atualização"):
+// Variáveis de ambiente esperadas (159ª rodada: CONFIRMADAS configuradas
+// e funcionando em produção, no Railway -- a Raquel recebe e-mails reais
+// da Papoi normalmente; o texto antigo aqui dizia "nenhuma configurada
+// ainda em produção", referência à Pendência 42 de
+// claude/PLATAFORMA-UNIFICADA-HANDOFF.md, que ficou desatualizada e foi
+// corrigida):
 //   SMTP_HOST     -- ex.: smtp.gmail.com
 //   SMTP_PORT     -- ex.: 465 (SSL) ou 587 (STARTTLS)
 //   SMTP_USER     -- usuário de login SMTP (ex.: marketingghelplus@gmail.com)

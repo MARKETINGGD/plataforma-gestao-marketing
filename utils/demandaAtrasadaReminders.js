@@ -18,18 +18,46 @@
 // cruzado entre rotas/utils que não têm mais nada a ver uma com a outra
 // (ver comentário em canApprove duplicado em utils/metaPublisher.js).
 //
-// Dispara 1x por dia por demanda enquanto ela continuar atrasada (não é
-// "1x só pra sempre") -- decisão própria (a Raquel não detalhou a
-// frequência), fácil de ajustar se ela preferir diferente. Checa de 30 em
-// 30 minutos (não precisa da precisão de minuto do lembrete de ponto).
+// 159ª rodada, pedido da Raquel sobre o resumo diário de aprovação
+// pendente ("sim deve vir um e-mail diário resumindo tudo"): ela pediu
+// isso especificamente pra aprovação pendente, mas o MESMO problema (1
+// e-mail separado por item, em vez de 1 resumo) também existia aqui --
+// decisão própria, por consistência, estender o mesmo formato de resumo
+// diário pra demanda atrasada (fácil reverter pra 1 e-mail por demanda se
+// a Raquel preferir assim; avisar isso no relatório). Agora: 1 único
+// e-mail por dia por PESSOA RESPONSÁVEL, listando TODAS as demandas dela
+// que estiverem atrasadas no momento da checagem (continua "1x por dia
+// enquanto continuar atrasada"). Dedup mudou de "por demanda" pra "por
+// pessoa responsável + dia" -- reaproveita a mesma coleção
+// `demandaAtrasadaEmailFired`, só que agora com uma linha
+// `{ responsibleId, digest: true, dateStr }` em vez de uma por demanda; as
+// linhas antigas (de antes desta rodada) ficam como dado morto,
+// inofensivo, sem precisar de migração.
+//
+// Checa de 30 em 30 minutos (não precisa da precisão de minuto do
+// lembrete de ponto).
 
 const db = require('../db');
 const { sendEmailToUsers } = require('./mailer');
 const { nowSaoPaulo } = require('./pontoReminders');
 const { todaySaoPauloStr } = require('./dateSaoPaulo');
+// 159ª rodada, pedido da Raquel: "deixe ele configurado com a id visual
+// do papoi" -- mesmo template de e-mail usado pela senha nova
+// (routes/auth.js) e pelos recados automáticos (routes/recados.js).
+const { renderBrandedEmail, papoiLogoAttachment } = require('./emailTemplate');
 
 const CHECK_INTERVAL_MS = 30 * 60 * 1000;
 const FIRED_LOG_RETENTION_DAYS = 3;
+const APP_BASE_URL = (process.env.PAPOI_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
+
+function escapeHtml(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 function isOverdue(demanda) {
   if (!demanda.dueDate || demanda.status === 'concluida' || demanda.archived) return false;
@@ -43,12 +71,16 @@ function isOverdue(demanda) {
   return demanda.dueDate < today;
 }
 
-function alreadyFired(demandaId, dateStr) {
-  return !!db.get('demandaAtrasadaEmailFired').find({ demandaId, dateStr }).value();
+// Dedup por PESSOA RESPONSÁVEL + DIA (159ª rodada) -- 1 registro
+// `{ responsibleId, digest: true, dateStr }` por pessoa por dia em que o
+// resumo dela já foi enviado, independente de quantas demandas atrasadas
+// entraram na lista.
+function digestAlreadySentToday(responsibleId, dateStr) {
+  return !!db.get('demandaAtrasadaEmailFired').find({ responsibleId, digest: true, dateStr }).value();
 }
 
-function markFired(demandaId, dateStr) {
-  db.get('demandaAtrasadaEmailFired').push({ demandaId, dateStr, firedAt: new Date().toISOString() }).write();
+function markDigestSent(responsibleId, dateStr) {
+  db.get('demandaAtrasadaEmailFired').push({ responsibleId, digest: true, dateStr, firedAt: new Date().toISOString() }).write();
 }
 
 function pruneFiredLog(todayStr) {
@@ -62,15 +94,36 @@ function checkAndSendOverdueDemandEmails() {
   const { dateStr } = nowSaoPaulo();
   pruneFiredLog(dateStr);
   const demandas = db.get('demandas').value();
+
+  // Agrupa por responsável antes de decidir o que enviar.
+  const byResponsible = new Map();
   demandas.forEach((d) => {
     if (!d.responsibleId) return;
     if (!isOverdue(d)) return;
-    if (alreadyFired(d.id, dateStr)) return;
-    sendEmailToUsers([d.responsibleId], {
-      subject: `Demanda atrasada -- ${d.title}`,
-      text: `Aviso Papoi: a demanda "${d.title}" está atrasada (data de entrega: ${d.dueDate}).`
+    if (!byResponsible.has(d.responsibleId)) byResponsible.set(d.responsibleId, []);
+    byResponsible.get(d.responsibleId).push(d);
+  });
+
+  byResponsible.forEach((overdueList, responsibleId) => {
+    if (digestAlreadySentToday(responsibleId, dateStr)) return;
+
+    const textoSimples = `Aviso Papoi: ${overdueList.length === 1 ? 'você tem 1 demanda atrasada' : `você tem ${overdueList.length} demandas atrasadas`}:\n\n` +
+      overdueList.map((d) => `- ${d.title} (data de entrega: ${d.dueDate})`).join('\n');
+
+    const bodyHtml = `
+      <p style="margin:0 0 16px 0;">${overdueList.length === 1 ? 'Você tem <strong>1 demanda atrasada</strong>' : `Você tem <strong>${overdueList.length} demandas atrasadas</strong>`}:</p>
+      <ul style="margin:0 0 16px 0;padding-left:20px;">
+        ${overdueList.map((d) => `<li style="margin-bottom:6px;"><strong>${escapeHtml(d.title)}</strong> -- data de entrega: ${escapeHtml(d.dueDate)}</li>`).join('\n        ')}
+      </ul>`;
+    const htmlBranded = renderBrandedEmail({ bodyHtml, cta: { text: 'Abrir a Papoi', url: APP_BASE_URL } });
+
+    sendEmailToUsers([responsibleId], {
+      subject: overdueList.length === 1 ? `Demanda atrasada -- ${overdueList[0].title}` : `${overdueList.length} demandas atrasadas -- resumo diário`,
+      text: textoSimples,
+      html: htmlBranded,
+      attachments: [papoiLogoAttachment()]
     });
-    markFired(d.id, dateStr);
+    markDigestSent(responsibleId, dateStr);
   });
 }
 

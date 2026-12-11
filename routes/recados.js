@@ -92,9 +92,13 @@ router.post('/', requireAuth, (req, res) => {
   db.get('recados').push(recado).write();
   logAudit({ user: req.user, entityType: 'recado', entityId: recado.id, entityLabel: recado.text.slice(0, 40), action: 'create' });
   sendPushToUsers(ids, { title: recado.createdByName || 'Novo recado', body: recado.text, tag: 'papoi-recado-' + recado.id });
-  // 109ª rodada: recado escrito por um colega (não automático do sistema)
-  // -- e-mail só pra quem recebeu, nunca pra quem escreveu.
-  sendEmailToUsers(ids, { subject: `Novo recado de ${recado.createdByName || 'um(a) colega'}`, text: recado.text });
+  // Rodada seguinte à 158ª: a Raquel pediu pra tirar o e-mail de "recado
+  // entre colegas" especificamente (mantendo os outros 3 -- pedido de
+  // ajuste, post reprovado, afastamento -- como já estavam). Até aqui
+  // mandava e-mail (109ª rodada) sempre que alguém escrevia um recado pra
+  // outra pessoa; agora o aviso continua chegando (recado dentro da
+  // Plataforma + push no celular, linha acima), só não dispara mais
+  // e-mail nenhum.
   res.json({ recado: serialize(recado, req.user.id) });
 });
 

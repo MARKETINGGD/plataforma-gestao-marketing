@@ -596,7 +596,15 @@ button{font-weight:700;}
 .reis-bar-col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;flex:0 0 auto;width:calc(76px * var(--reis-scale,1));height:190px;}
 .reis-bar-photo{position:relative;width:calc(52px * var(--reis-scale,1));height:calc(52px * var(--reis-scale,1));border-radius:50%;background:var(--primary) center/cover no-repeat;border:3px solid #fff;box-shadow:0 2px 6px rgba(20,10,40,.18);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:calc(18px * var(--reis-scale,1));flex:0 0 auto;}
 .reis-bar-photo-fallback{background-image:none !important;}
-.reis-crown{position:absolute;top:-20px;left:50%;transform:translateX(-50%) rotate(-8deg);font-size:22px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25));}
+.reis-crown{position:absolute;top:-20px;left:50%;transform:translateX(-50%) rotate(-8deg);font-size:22px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25));z-index:2;}
+/* Touquinha de Natal (159ª rodada, pedido da Raquel) -- em todo mundo no
+   gráfico Reis do Marketing, não só no campeão; some sozinha a partir de
+   01/01/2027 (checagem por data em renderReisDoMarketing, app.js).
+   Deslocada pro canto superior esquerdo (em vez de centralizada) pra quem
+   tem as duas ao mesmo tempo (o campeão) continuar vendo a coroa
+   (.reis-crown, centralizada) E a touquinha, uma ao lado da outra, em vez
+   de uma tampar a outra. */
+.reis-touca-natal{position:absolute;top:-8px;left:18%;transform:translateX(-50%) rotate(-18deg);width:20px;height:17px;line-height:0;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25));pointer-events:none;z-index:1;}
 
 /* "Trabalhando agora" (158ª rodada, item #122, pedido da Raquel) -- lista
    compacta embaixo do gráfico Reis do Marketing, mesma lógica visual de

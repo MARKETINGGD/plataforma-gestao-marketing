@@ -908,15 +908,64 @@
     'Bem-vindo, {nome}! Aqui a gente transforma "faz algo legal" em estratégia.',
     'Olá, {nome}, percebeu que faltou um "tchan" naquele post?'
   ];
+  // 159ª rodada, pedido da Raquel: "a frase que muda todo dia agora deve
+  // ser de frases engraçadas de fim de ano, p ser divertido e depois do
+  // ano novo, frases de feliz ano novo e boas vindas p equipe. Isso deve
+  // durar ate dia 11.01.2027. Depois disso as frases devem voltar ao que
+  // são hoje." -- dois pools temporários que substituem o HOME_GREETINGS
+  // normal por um tempo, trocados sozinhos por data (horário de São
+  // Paulo, ver todaySaoPauloStr()/homeGreetingsPool() abaixo): de agora
+  // até 31/12/2026 usa as de fim de ano; de 01/01/2027 até 11/01/2027 usa
+  // as de ano novo; fora desse intervalo -- inclusive depois de
+  // 11/01/2027, sem precisar mexer em nada de novo -- volta sozinho pro
+  // HOME_GREETINGS de sempre.
+  const HOME_GREETINGS_FIM_DE_ANO = [
+    'Olá, {nome}! Faltam poucos dias pro ano acabar e o cliente ainda quer "só mais um ajustinho".',
+    '{nome}, a ceia já tá praticamente pronta, mas o cronograma ainda não. Bora?',
+    'Feliz reta final de ano, {nome}! Que o relatório anual seja mais tranquilo que o Natal em família.',
+    '{nome}, 2026 tá acabando e a planilha de metas ainda não percebeu.',
+    'Psiu, {nome}... o ano ainda não acabou, mas o clima de férias já chegou.',
+    'Spoiler: em breve vai ter panetone na copa, {nome}. Aguenta firme até lá.',
+    '{nome}, oficialmente entramos naquela fase do ano em que toda reunião vira "deixa pra janeiro".',
+    'Bem-vindo, {nome}! Hoje o ritmo é: metade trabalho, metade contagem regressiva pro réveillon.',
+    '{nome}, cuidado com as metas de fim de ano -- elas mordem.',
+    'Dezembro chegou, {nome}: hora de fingir que o calendário de janeiro não existe (ainda).',
+    '{nome}, a ceia já tem data marcada, mas o briefing final ainda não. Urgência nos dois, por favor.',
+    'Reta final, {nome}! Só mais uns dias pro time trocar "bom dia" por "feliz Natal".'
+  ];
+  const HOME_GREETINGS_ANO_NOVO = [
+    'Feliz Ano Novo, {nome}! Que 2027 venha com mais aprovação de primeira e menos "última hora".',
+    '{nome}, bem-vindo(a) de volta! O time sentiu sua falta (e os KPIs também).',
+    'Novo ano, {nome}! Sua caixa de entrada te aguarda com todo carinho (e alguns pendentes).',
+    'Que 2027 traga muita criatividade, {nome} -- e clientes que aprovam sem 10 rodadas de ajuste.',
+    'Bem-vindo(a) de volta ao time, {nome}! As férias acabaram, a diversão (de marketing) continua.',
+    'Feliz 2027, {nome}! Bora começar o ano com o pé direito e o briefing completo.',
+    '{nome}, o time tá completo de novo! Feliz Ano Novo e bem-vindo(a) de volta.',
+    '2027 começou, {nome}! Hora de transformar meta de ano novo em campanha de verdade.',
+    'Bem-vindo(a) de volta, {nome}! Café fresquinho, time completo e ano novo pela frente.',
+    'Feliz Ano Novo, {nome}! Que esse ano tenha mais "aprovado" e menos "revisar".'
+  ];
+  function homeGreetingsPool() {
+    const hoje = todaySaoPauloStr();
+    if (hoje <= '2026-12-31') return HOME_GREETINGS_FIM_DE_ANO;
+    if (hoje <= '2027-01-11') return HOME_GREETINGS_ANO_NOVO;
+    return HOME_GREETINGS;
+  }
   function pickHomeGreeting(nome) {
+    const pool = homeGreetingsPool();
     let idx = sessionStorage.getItem('homeGreetingIdx');
     if (idx === null || isNaN(Number(idx))) {
-      idx = Math.floor(Math.random() * HOME_GREETINGS.length);
+      idx = Math.floor(Math.random() * pool.length);
       sessionStorage.setItem('homeGreetingIdx', String(idx));
     } else {
-      idx = Number(idx);
+      // % pool.length: se a sessão ficar aberta exatamente no instante em
+      // que o pool muda (virada de dia), o índice guardado pode não
+      // existir mais no pool novo (pools têm tamanhos diferentes) -- o
+      // módulo evita um `undefined` nesse caso raro, só troca qual frase
+      // cai, não quebra nada.
+      idx = Number(idx) % pool.length;
     }
-    return HOME_GREETINGS[idx].replace(/\{nome\}/g, nome);
+    return pool[idx].replace(/\{nome\}/g, nome);
   }
 
   // Cor da frase de boas-vindas (32ª rodada, pedido da Raquel: "deixe ela em
@@ -2896,6 +2945,14 @@
     } else {
       reisChampSeenKey = champKey;
     }
+    // 159ª rodada, pedido da Raquel: "coloque uma touquinha de natal em
+    // cada participante... as touquinhas devem sumir no dia 31.12 de
+    // 2026" -- touquinha aparece em todo mundo (não só no campeão),
+    // desde agora até 31/12/2026 inclusive; a partir de 01/01/2027 some
+    // sozinha, sem precisar mexer em nada (checagem por data, igual ao
+    // pool de frases em homeGreetingsPool()).
+    const mostrarToucaNatal = todaySaoPauloStr() <= '2026-12-31';
+    const TOUCA_NATAL_SVG = '<svg viewBox="0 0 28 24" width="26" height="22" xmlns="http://www.w3.org/2000/svg"><path d="M5 17 C4 7 15 2 23 4 C25.5 4.6 25 7.5 21.5 8 L6.5 10.5 C5 10.8 5 13 5 17 Z" fill="#E53935"/><circle cx="23.5" cy="5" r="3.2" fill="#FAFAFA"/><rect x="2" y="14" width="22" height="7" rx="3.5" fill="#FAFAFA"/></svg>';
     wrap.innerHTML = rows.map((r, idx) => {
       const barH = Math.max(10, Math.round(BASE_BAR_H * (r.count / maxCount)));
       const isChamp = r.count > 0 && r.count === topCount;
@@ -2914,6 +2971,7 @@
       return `
         <div class="reis-bar-col" title="${r.fullName}: ${r.count} demanda${r.count === 1 ? '' : 's'} concluída${r.count === 1 ? '' : 's'} este mês">
           <div class="reis-bar-photo${r.photoUrl ? '' : ' reis-bar-photo-fallback'}${isChamp ? ' reis-bar-photo-champ' : ''}" style="${photoStyle}">
+            ${mostrarToucaNatal ? `<span class="reis-touca-natal">${TOUCA_NATAL_SVG}</span>` : ''}
             ${isChamp ? '<span class="reis-crown">👑</span>' : ''}
             ${r.photoUrl ? '' : initials}
           </div>

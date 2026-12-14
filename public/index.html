@@ -2740,6 +2740,21 @@
               <tr><th>Código</th><th>Item</th><th>Múltiplo</th><th>Valor</th><th>Estoque PR</th><th>Estoque SP</th><th>Estoque PE</th><th>Total</th><th>Status</th><th>Última atualização</th><th></th></tr>
             </thead>
             <tbody id="brindesCatalogBody"></tbody>
+            <!-- pedido da Raquel: "coloque o total de custo da lista de cada
+                 região, pegue o custo do brinde e multiplique pelas
+                 quantidades de cada um" -- uma linha de totais no rodapé da
+                 tabela, custo = valor (unitário) x estoque de cada região,
+                 somado em todos os itens do catálogo dessa marca. -->
+            <tfoot>
+              <tr id="brindesCatalogTotalsRow" class="brindes-catalog-totals">
+                <td colspan="4">Total de custo do estoque (valor × quantidade)</td>
+                <td class="num" id="brindesCatalogTotalPR"></td>
+                <td class="num" id="brindesCatalogTotalSP"></td>
+                <td class="num" id="brindesCatalogTotalPE"></td>
+                <td class="num" id="brindesCatalogTotalGeral"></td>
+                <td colspan="3"></td>
+              </tr>
+            </tfoot>
           </table>
         </div>
 

@@ -477,6 +477,13 @@ button{font-weight:700;}
 .data-table .col-consumo-mensal{background:rgba(140,111,224,.18);}
 .data-table .col-total-mes{background:rgba(233,30,140,.14);}
 
+/* Controle Geral de Brindes (159ª rodada, pedido da Raquel: "coloque o
+   total de custo da lista de cada região, pegue o custo do brinde e
+   multiplique pelas quantidades de cada um") -- linha de totais fixa no
+   rodapé da tabela, destacada (fundo + negrito) pra não se confundir com
+   uma linha de item comum. */
+.data-table tfoot td{font-weight:700;background:var(--bg);border-bottom:none;border-top:2px solid var(--border);}
+
 /* ---------- Início ---------- */
 /* 33ª/34ª rodada, pedido da Raquel: "a página inicial está muito
    amontoada, deixe os resumos um pouco mais separado do gráfico e

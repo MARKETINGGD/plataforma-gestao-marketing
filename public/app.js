@@ -9839,6 +9839,21 @@
     body.innerHTML = '';
     const rows = brindesCatalog.filter((r) => r.brand === brand);
     const editable = canEditBrindes();
+    // Pedido da Raquel: "coloque o total de custo da lista de cada região,
+    // pegue o custo do brinde e multiplique pelas quantidades de cada um"
+    // -- custo de cada região = soma, em todos os itens do catálogo dessa
+    // marca, de valor (custo unitário) x estoque daquela região.
+    let totalCustoPR = 0, totalCustoSP = 0, totalCustoPE = 0;
+    rows.forEach((r) => {
+      const valor = Number(r.valor) || 0;
+      totalCustoPR += valor * (Number(r.estoquePR) || 0);
+      totalCustoSP += valor * (Number(r.estoqueSP) || 0);
+      totalCustoPE += valor * (Number(r.estoquePE) || 0);
+    });
+    $('#brindesCatalogTotalPR').textContent = fmtMoney(totalCustoPR);
+    $('#brindesCatalogTotalSP').textContent = fmtMoney(totalCustoSP);
+    $('#brindesCatalogTotalPE').textContent = fmtMoney(totalCustoPE);
+    $('#brindesCatalogTotalGeral').textContent = fmtMoney(totalCustoPR + totalCustoSP + totalCustoPE);
     rows.forEach((r) => {
       const tr = document.createElement('tr');
       tr.innerHTML = `

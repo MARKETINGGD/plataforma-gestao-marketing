@@ -482,4 +482,12 @@ router.delete('/:id/itens/:itemId', requireAuth, requireFeirasEdit, (req, res) =
   res.json({ feira: serializeFeira(db.get('feiras').find({ id: req.params.id }).value()) });
 });
 
+// 162ª rodada: expõe essas duas funções (já usadas/testadas pela sincronia
+// normal Feira -> Budget acima) pra uma migração de correção poder
+// reaproveitá-las exatamente como estão, em vez de duplicar a lógica de
+// criação/remoção de lançamento (ver utils/linkExpoRevestir2027FeiraItemsToBudget162.js).
+// Mesmo padrão já usado por routes/budget.js (router.FLUXOS_BY_BRAND = ...).
+router.createBudgetEntriesForItem = createBudgetEntriesForItem;
+router.removeBudgetEntriesForItem = removeBudgetEntriesForItem;
+
 module.exports = router;

@@ -170,6 +170,18 @@ require('./utils/migrateImportExpoRevestirFeiraItems141').migrateImportExpoReves
 // item (ver utils/linkExpoRevestir2027FeiraItemsToBudget161.js).
 require('./utils/linkExpoRevestir2027FeiraItemsToBudget161').linkExpoRevestir2027FeiraItemsToBudget161();
 
+// 162ª rodada, pedido da Raquel depois de já ter feito o deploy da 161ª e
+// conferido de novo "ExpoRevestir 2027": "eu ja fiz o push, e n
+// atualizou, vou atualizar dessa vez de forma manual, mas nas proximas
+// tem que funcionar certinho". A 161ª acima só ligava item cujo nome E
+// fornecedor batessem exatamente com o Budget, e se marca como concluída
+// pra sempre mesmo deixando itens de fora -- por isso não adiantou rodar
+// de novo sozinha. Esta roda com nome de migração diferente (não é
+// pulada pelo "já rodou uma vez" da 161ª), relaxando pra só exigir nome
+// igual, e criando lançamento novo pros itens que mesmo assim não
+// corresponderem a nenhum (ver utils/linkExpoRevestir2027FeiraItemsToBudget162.js).
+require('./utils/linkExpoRevestir2027FeiraItemsToBudget162').linkExpoRevestir2027FeiraItemsToBudget162();
+
 // 158ª rodada, item #122, 5º ajuste: para retroativamente qualquer
 // cronômetro que tenha ficado preso rodando numa demanda que já estava
 // concluída/arquivada ANTES da correção de pararCronometrosRodando() subir

@@ -159,6 +159,17 @@ require('./utils/migrateImportExpoRevestirFeiraItems140').migrateImportExpoReves
 // filtro corrigido (ver utils/migrateImportExpoRevestirFeiraItems141.js).
 require('./utils/migrateImportExpoRevestirFeiraItems141').migrateImportExpoRevestirFeiraItems141();
 
+// 161ª rodada, pedido da Raquel: "ao atualizar os valores dela [feira],
+// seja atualizado o budget e ao atualizar o budget ... tbm puxe nessa
+// tabela, isso tudo deve ser automatico" -- os itens de "ExpoRevestir
+// 2027" criados pelas migrações 140ª/141ª acima nasceram marcados
+// `origem: 'import'`, o que bloqueia a sincronia automática pra sempre
+// (ver routes/feiras.js). Esta liga de verdade cada item ao(s)
+// lançamento(s) de onde seus valores vieram e muda pra `origem: 'manual'`
+// -- dali pra frente sincroniza nos dois sentidos, igual qualquer outro
+// item (ver utils/linkExpoRevestir2027FeiraItemsToBudget161.js).
+require('./utils/linkExpoRevestir2027FeiraItemsToBudget161').linkExpoRevestir2027FeiraItemsToBudget161();
+
 // 158ª rodada, item #122, 5º ajuste: para retroativamente qualquer
 // cronômetro que tenha ficado preso rodando numa demanda que já estava
 // concluída/arquivada ANTES da correção de pararCronometrosRodando() subir

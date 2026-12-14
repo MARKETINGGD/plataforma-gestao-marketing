@@ -102,7 +102,18 @@ function removeBudgetEntriesForItem(item) {
     db.get('budgetEntries').remove({ id }).write();
   });
 }
-function createBudgetEntriesForItem(feira, item, req) {
+// 161ª rodada, pedido da Raquel: "ao atualizar os valores dela [feira],
+// seja atualizado o budget ... isso tudo deve ser automatico, tudo
+// sincronizado" -- recebe opcionalmente `realizadoPorMes` ({mês: valor}),
+// montado por syncItemToBudget logo abaixo a partir dos lançamentos que
+// estão prestes a ser apagados. Sem isso, editar um item de Feira (ex.:
+// corrigir o fornecedor) apagava e recriava os lançamentos do zero,
+// zerando qualquer "Realizado" que já tivesse sido digitado manualmente
+// no Budget pra aquele mês -- risco real de perda de dado. Agora também
+// percorre os 12 meses (não só os com valor de Planejado) pra nunca
+// descartar silenciosamente um mês que já tem Realizado lançado, mesmo
+// que o Planejado daquele mês tenha sido zerado/apagado na Feira.
+function createBudgetEntriesForItem(feira, item, req, realizadoPorMes) {
   // 159ª rodada: feira sem fluxo (agora opcional, pedido da Raquel) não
   // lança nada no Budget -- nunca cria um lançamento com `category`
   // vazia/undefined, que quebraria as telas que ordenam/agrupam por
@@ -110,16 +121,22 @@ function createBudgetEntriesForItem(feira, item, req) {
   if (!feira.fluxo) return [];
   const now = new Date().toISOString();
   const ids = [];
-  (item.valores || []).forEach((valor, idx) => {
-    if (valor === null || valor === undefined || valor === 0) return;
+  const valores = item.valores || [];
+  for (let idx = 0; idx < 12; idx++) {
+    const month = idx + 1;
+    const valor = valores[idx];
+    const temValor = valor !== null && valor !== undefined && valor !== 0;
+    const realizadoExistente = (realizadoPorMes && realizadoPorMes[month] !== undefined) ? realizadoPorMes[month] : null;
+    const temRealizado = realizadoExistente !== null && realizadoExistente !== undefined;
+    if (!temValor && !temRealizado) continue; // nada pra lançar nesse mês
     const entry = {
       id: nanoid(),
       brand: feira.brand,
       category: feira.fluxo,
       year: feira.ano,
-      month: idx + 1,
-      planejado: valor,
-      realizado: null,
+      month,
+      planejado: temValor ? valor : null,
+      realizado: realizadoExistente,
       notes: `Lançado automaticamente pela feira "${feira.nome} ${feira.ano}".`,
       fornecedor: item.fornecedor || '',
       tituloCompra: item.nome || '',
@@ -133,12 +150,23 @@ function createBudgetEntriesForItem(feira, item, req) {
     };
     db.get('budgetEntries').push(entry).write();
     ids.push(entry.id);
-  });
+  }
   return ids;
 }
 function syncItemToBudget(feira, item, req) {
+  // 161ª rodada: guarda o "Realizado" de cada lançamento antigo do item
+  // por mês (ver comentário em createBudgetEntriesForItem acima) antes de
+  // apagá-los, pra poder preservar esse valor nos lançamentos recriados
+  // logo abaixo.
+  const realizadoPorMes = {};
+  (item.budgetEntryIds || []).forEach((id) => {
+    const entry = db.get('budgetEntries').find({ id }).value();
+    if (entry && entry.realizado !== null && entry.realizado !== undefined) {
+      realizadoPorMes[entry.month] = entry.realizado;
+    }
+  });
   removeBudgetEntriesForItem(item);
-  item.budgetEntryIds = createBudgetEntriesForItem(feira, item, req);
+  item.budgetEntryIds = createBudgetEntriesForItem(feira, item, req, realizadoPorMes);
 }
 
 function serializeFeira(f) {

@@ -295,6 +295,44 @@ router.post('/pull-recurring', requireAuth, requireBudgetEdit, (req, res) => {
   res.json({ created: created.length, skipped: source.length - created.length, entries: created });
 });
 
+// 161ª rodada, pedido da Raquel: "ao atualizar o budget qdo tem
+// informações da feira, tbm puxe nessa tabela ... isso tudo deve ser
+// automatico, tudo sincronizado" -- até aqui a sincronia só existia num
+// sentido (Feiras -> Budget, ver syncItemToBudget em routes/feiras.js).
+// Um lançamento criado a partir de um item de Feira carrega
+// `sourceFeiraId`/`sourceFeiraItemId` (ver createBudgetEntriesForItem lá);
+// quando ele é editado por aqui (planejado, fornecedor, título da compra
+// ou quantidade), este helper escreve direto no item de origem, sem
+// chamar syncItemToBudget -- ou seja, nunca apaga/recria o próprio
+// lançamento que está sendo editado agora, e nunca entra em loop entre os
+// dois módulos. Lançamento sem esses dois campos (criado direto no
+// Budget, sem vir de nenhuma feira) passa direto, sem fazer nada.
+function syncBudgetEntryBackToFeiraItem(existing, updates) {
+  if (!existing.sourceFeiraId || !existing.sourceFeiraItemId) return;
+  const feira = db.get('feiras').find({ id: existing.sourceFeiraId }).value();
+  if (!feira) return;
+  const itens = feira.itens || [];
+  const item = itens.find((it) => it.id === existing.sourceFeiraItemId);
+  if (!item) return;
+  let mudou = false;
+  if (updates.planejado !== undefined) {
+    const idx = Number(existing.month) - 1;
+    if (idx >= 0 && idx <= 11) {
+      const valores = Array.isArray(item.valores) ? item.valores.slice() : new Array(12).fill(null);
+      valores[idx] = updates.planejado;
+      item.valores = valores;
+      item.total = valores.reduce((s, v) => s + (v || 0), 0);
+      mudou = true;
+    }
+  }
+  if (updates.fornecedor !== undefined) { item.fornecedor = updates.fornecedor; mudou = true; }
+  if (updates.tituloCompra !== undefined) { item.nome = updates.tituloCompra; mudou = true; }
+  if (updates.quantidade !== undefined) { item.quantidade = updates.quantidade; mudou = true; }
+  if (!mudou) return;
+  const novosItens = itens.map((it) => (it.id === item.id ? item : it));
+  db.get('feiras').find({ id: feira.id }).assign({ itens: novosItens, updatedAt: new Date().toISOString() }).write();
+}
+
 router.put('/:id', requireAuth, requireBudgetEdit, (req, res) => {
   const existing = db.get('budgetEntries').find({ id: req.params.id }).value();
   if (!existing) return res.status(404).json({ error: 'Lançamento não encontrado.' });
@@ -317,6 +355,9 @@ router.put('/:id', requireAuth, requireBudgetEdit, (req, res) => {
   if (recorrente !== undefined) updates.recorrente = recorrente === true || recorrente === 'true';
   db.get('budgetEntries').find({ id: req.params.id }).assign(updates).write();
   logAudit({ user: req.user, entityType: 'budgetEntry', entityId: existing.id, entityLabel: `${existing.brand} · ${existing.category} · ${existing.month}/${existing.year}`, action: 'update' });
+  // 161ª rodada: sincronia de volta pro item de Feira de origem, quando
+  // houver (ver syncBudgetEntryBackToFeiraItem acima).
+  syncBudgetEntryBackToFeiraItem(existing, updates);
   res.json({ entry: db.get('budgetEntries').find({ id: req.params.id }).value() });
 });
 

@@ -14654,6 +14654,13 @@
             <td>${canEditFeiras() ? `<button class="btn-link" data-edit-feira-item="${f.id}|${it.id}">Editar</button> <button class="btn-link danger" data-del-feira-item="${f.id}|${it.id}">Excluir</button>` : ''}</td>
           </tr>`;
       }).join('') || '<tr><td colspan="7" class="muted">Nenhum item lançado ainda.</td></tr>';
+      // 168ª rodada, pedido da Raquel: "quero que apareça no final da
+      // tabela, o nome e o arquivo p baixar" -- antes os arquivos
+      // anexados (routes/feiras.js, upload corrigido na 167ª rodada) só
+      // apareciam dentro do modo "Editar feira"; agora também aparecem
+      // aqui, no final da tabela de itens, direto no card da feira, sem
+      // precisar abrir a edição. Só leitura (baixar/abrir) -- pra
+      // adicionar ou excluir um arquivo continua sendo em "Editar feira".
       return `
         <div class="feira-card">
           <div class="feira-card-head">
@@ -14670,7 +14677,12 @@
           <table class="feira-items-table">
             <thead><tr><th>Item</th><th>Fornecedor</th><th>Qtd.</th><th>Total</th><th>Ano</th><th>Observações</th><th></th></tr></thead>
             <tbody>${itensRows}</tbody>
-          </table>` : ''}
+          </table>
+          ${(f.arquivos || []).length ? `
+          <div class="feira-arquivos-resumo">
+            <span class="muted">Arquivos: </span>
+            ${(f.arquivos || []).map((a) => `<a href="${a.url}" target="_blank" rel="noopener" download>${escapeHtml(a.name)}</a> <span class="muted">(${fmtBytes(a.size)})</span>`).join(' &nbsp;·&nbsp; ')}
+          </div>` : ''}` : ''}
         </div>`;
     }).join('');
     $all('[data-toggle-feira]').forEach((b) => {

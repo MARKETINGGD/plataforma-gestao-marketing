@@ -400,6 +400,11 @@ button{font-weight:700;}
 .feira-items-table{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px;}
 .feira-items-table th,.feira-items-table td{padding:6px 8px;border-bottom:1px solid var(--border);text-align:left;}
 .feira-item-import-tag{font-size:11px;color:var(--muted);border:1px solid var(--border);border-radius:6px;padding:1px 6px;margin-left:6px;}
+/* 168ª rodada, pedido da Raquel: lista de Arquivos anexados também
+   visível no final da tabela de itens da feira (não só dentro de
+   "Editar feira"), pra baixar sem precisar abrir o modo de edição. */
+.feira-arquivos-resumo{margin-top:10px;font-size:13px;}
+.feira-arquivos-resumo a{margin-right:2px;}
 @media (max-width:700px){.feira-item-months{grid-template-columns:repeat(3,1fr);}}
 .compare-card-body{display:grid;grid-template-columns:1fr auto 1fr;gap:20px;}
 .compare-field{font-size:13px;margin-bottom:8px;}

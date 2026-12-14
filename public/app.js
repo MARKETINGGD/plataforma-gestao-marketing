@@ -14599,18 +14599,22 @@
     list.innerHTML = rows.map((f) => {
       const total = (f.itens || []).reduce((s, it) => s + (it.total !== null && it.total !== undefined ? Number(it.total) : feiraItemTotal(it.valores)), 0);
       const open = feiraCardsOpen.has(f.id);
+      const feiraAnoPadrao = f.anoOrcamento || f.ano;
       const itensRows = (f.itens || []).slice().sort((a, b) => a.nome.localeCompare(b.nome)).map((it) => {
         const itTotal = it.total !== null && it.total !== undefined ? Number(it.total) : feiraItemTotal(it.valores);
+        const itAno = it.anoOrcamento || feiraAnoPadrao;
+        const itAnoOverride = !!it.anoOrcamento && it.anoOrcamento !== feiraAnoPadrao;
         return `
           <tr>
             <td>${escapeHtml(it.nome)}${it.origem === 'import' ? '<span class="feira-item-import-tag">importado</span>' : ''}</td>
             <td>${it.fornecedor ? escapeHtml(it.fornecedor) : '—'}</td>
             <td>${it.quantidade !== null && it.quantidade !== undefined ? it.quantidade : '—'}</td>
             <td>${fmtMoney(itTotal)}</td>
+            <td>${itAno}${itAnoOverride ? ' <span class="feira-item-import-tag" title="Ano diferente do padrão da feira (' + feiraAnoPadrao + ')">diferente</span>' : ''}</td>
             <td>${it.observacoes ? escapeHtml(it.observacoes) : '—'}</td>
             <td>${canEditFeiras() ? `<button class="btn-link" data-edit-feira-item="${f.id}|${it.id}">Editar</button> <button class="btn-link danger" data-del-feira-item="${f.id}|${it.id}">Excluir</button>` : ''}</td>
           </tr>`;
-      }).join('') || '<tr><td colspan="6" class="muted">Nenhum item lançado ainda.</td></tr>';
+      }).join('') || '<tr><td colspan="7" class="muted">Nenhum item lançado ainda.</td></tr>';
       return `
         <div class="feira-card">
           <div class="feira-card-head">
@@ -14625,7 +14629,7 @@
           </div>
           ${open ? `
           <table class="feira-items-table">
-            <thead><tr><th>Item</th><th>Fornecedor</th><th>Qtd.</th><th>Total</th><th>Observações</th><th></th></tr></thead>
+            <thead><tr><th>Item</th><th>Fornecedor</th><th>Qtd.</th><th>Total</th><th>Ano</th><th>Observações</th><th></th></tr></thead>
             <tbody>${itensRows}</tbody>
           </table>` : ''}
         </div>`;
@@ -14853,6 +14857,15 @@
     $('#feiraItemFormFornecedor').value = item ? (item.fornecedor || '') : '';
     $('#feiraItemFormQuantidade').value = item && item.quantidade !== null && item.quantidade !== undefined ? item.quantidade : '';
     $('#feiraItemFormObservacoes').value = item ? (item.observacoes || '') : '';
+    // 164ª rodada: campo opcional de "ano orçamentário" por item, pedido por Raquel
+    // ("preciso poder lançar em mais de um ano quando for necessário") — deixa em
+    // branco para herdar o ano padrão da feira (feira.anoOrcamento || feira.ano).
+    $('#feiraItemFormAnoOrcamento').value = item && item.anoOrcamento ? item.anoOrcamento : '';
+    const feiraDoItem = feirasItems.find((f) => f.id === feiraId);
+    const anoPadraoFeira = feiraDoItem ? (feiraDoItem.anoOrcamento || feiraDoItem.ano) : null;
+    $('#feiraItemFormAnoOrcamentoHint').textContent = anoPadraoFeira
+      ? `Em branco, usa o ano padrão desta feira: ${anoPadraoFeira}.`
+      : '';
     renderFeiraItemMonths(item ? item.valores : null);
     $('#feiraItemFormError').hidden = true;
     $('#feiraItemFormWrap').hidden = false;
@@ -14870,6 +14883,7 @@
       fornecedor: $('#feiraItemFormFornecedor').value.trim(),
       quantidade: $('#feiraItemFormQuantidade').value || null,
       observacoes: $('#feiraItemFormObservacoes').value.trim(),
+      anoOrcamento: $('#feiraItemFormAnoOrcamento').value || null,
       valores: readFeiraItemMonths()
     };
     try {

@@ -2338,6 +2338,13 @@
             <div><label>Quantidade</label><input id="feiraItemFormQuantidade" type="number" step="1"></div>
             <div><label>Observações</label><input id="feiraItemFormObservacoes" type="text"></div>
           </div>
+          <div class="form-row">
+            <div>
+              <label>Ano orçamentário deste item (opcional)</label>
+              <input id="feiraItemFormAnoOrcamento" type="number" step="1" placeholder="deixe em branco pra usar o padrão da feira">
+              <p class="muted" id="feiraItemFormAnoOrcamentoHint" style="margin-top:4px;"></p>
+            </div>
+          </div>
           <label>Valor por mês (R$)</label>
           <div class="feira-item-months" id="feiraItemFormMonths"></div>
           <p class="muted">Total: <span id="feiraItemFormTotal">R$ 0,00</span></p>

@@ -65,12 +65,30 @@ function sanitizeValores(raw) {
   for (let i = 0; i < 12; i++) out.push(numOrNull(arr[i]));
   return out;
 }
+// 164ª rodada, pedido da Raquel: "vão ter pagamentos dessa feira, que
+// serão em 2026 e outros em 2027 [...] preciso poder lançar em mais de
+// um ano quando for necessário". Até aqui, o ano orçamentário era só da
+// FEIRA inteira (`feira.anoOrcamento`, ver 163ª rodada) -- bom pra feira
+// cujo gasto cai inteiro num ano diferente do nome do evento, mas não
+// resolve quando a MESMA feira tem itens/parcelas em anos diferentes
+// (ex.: sinal já pago em 2026, saldo que só vence em 2027). Agora cada
+// ITEM pode ter seu próprio `anoOrcamento` (opcional); quando vazio,
+// continua herdando o da feira (ou o `feira.ano`, como sempre) -- nada
+// muda pra quem nunca precisou disso. Pra lançar a mesma despesa em dois
+// anos, a Raquel cadastra dois itens (um por ano), cada um só com os
+// meses/valores daquele ano -- ver createBudgetEntriesForItem abaixo.
+function numOrNullAno(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = parseInt(v, 10);
+  return n ? n : null;
+}
 function sanitizeItem(body, existing) {
   const it = existing ? { ...existing } : { id: nanoid(), origem: 'manual', budgetEntryIds: [] };
   if (body.nome !== undefined) it.nome = str(body.nome);
   if (body.quantidade !== undefined) it.quantidade = numOrNull(body.quantidade);
   if (body.fornecedor !== undefined) it.fornecedor = str(body.fornecedor);
   if (body.observacoes !== undefined) it.observacoes = str(body.observacoes);
+  if (body.anoOrcamento !== undefined) it.anoOrcamento = numOrNullAno(body.anoOrcamento);
   if (body.valores !== undefined) it.valores = sanitizeValores(body.valores);
   if (!it.valores) it.valores = sanitizeValores([]);
   it.total = it.valores.reduce((s, v) => s + (v || 0), 0);
@@ -121,6 +139,11 @@ function removeBudgetEntriesForItem(item) {
 // (ver utils/linkExpoRevestir2027FeiraItemsToBudget163.js, que seta esse
 // campo) -- sem isso, editar um item dessa feira pela tela lançava no
 // Budget de 2027 (onde a Raquel nunca ia olhar), nunca no de 2026.
+//
+// 164ª rodada: `item.anoOrcamento` (quando preenchido) tem prioridade
+// sobre o da feira -- pra quando a MESMA feira tem itens em anos
+// diferentes (ex.: sinal pago em 2026, saldo que só vence em 2027). Sem
+// isso dava pra corrigir o ano da feira inteira, mas não item por item.
 function createBudgetEntriesForItem(feira, item, req, realizadoPorMes) {
   // 159ª rodada: feira sem fluxo (agora opcional, pedido da Raquel) não
   // lança nada no Budget -- nunca cria um lançamento com `category`
@@ -130,7 +153,7 @@ function createBudgetEntriesForItem(feira, item, req, realizadoPorMes) {
   const now = new Date().toISOString();
   const ids = [];
   const valores = item.valores || [];
-  const anoLancamento = feira.anoOrcamento || feira.ano;
+  const anoLancamento = item.anoOrcamento || feira.anoOrcamento || feira.ano;
   for (let idx = 0; idx < 12; idx++) {
     const month = idx + 1;
     const valor = valores[idx];

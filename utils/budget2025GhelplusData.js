@@ -1,9 +1,14 @@
 // Dados reais 2025 (GhelPlus), linha a linha - importados da planilha oficial
 // de orcamento ("2026- BUDGET GHELPLUS.xlsx", aba "BUDGET PLANEJADO 2025"),
 // 1 lancamento por compra/mes (fornecedor, titulo da compra e quantidade quando
-// a planilha informava). NAO inclui Feiras e Eventos nem Transporte (ver nota no
-// seed). Essa planilha so tinha valores PLANEJADOS para 2025 (nao tinha aba
-// Realizado 2025), entao todo lancamento nasce so com planejado.
+// a planilha informava). Essa planilha so tinha valores PLANEJADOS para 2025
+// (nao tinha aba Realizado 2025), entao todo lancamento nasce so com planejado.
+// NAO inclui a secao "Feiras e Eventos 2025" (R$391.615,53) - Raquel confirmou
+// que esse valor ja esta coberto pelas feiras Feicon 2025/2026 ja existentes
+// no Papoi, lancar de novo causaria duplicidade.
+// A secao "Transporte" (R$74.000,00, plotagem/reforma de veiculos) FOI incluida,
+// mapeada pro Fluxo Institucional - 2.5.2.3 (nao existe Fluxo "Transporte" no
+// Papoi), conforme confirmado por Raquel.
 
 const ENTRIES_2025_GHELPLUS = [
   { category: 'Institucional - 2.5.2.3', month: 3, planejado: 15498.0, fornecedor: 'Gráfica Imperial', tituloCompra: 'Folders', quantidade: 7000.0 },
@@ -193,6 +198,14 @@ const ENTRIES_2025_GHELPLUS = [
   { category: 'Showroom - 2.5.2.13', month: 8, planejado: 50000.0, fornecedor: '', tituloCompra: 'Showroom 3 unidades - reforma / ampliação', quantidade: null },
   { category: 'Showroom - 2.5.2.13', month: 10, planejado: 50000.0, fornecedor: '', tituloCompra: 'Showroom 3 unidades - reforma / ampliação', quantidade: null },
   { category: 'Showroom - 2.5.2.13', month: 12, planejado: 50000.0, fornecedor: '', tituloCompra: 'Showroom 3 unidades - reforma / ampliação', quantidade: null },
+  // Seção "TRANSPORTE" da planilha (R$74.000,00) - Raquel confirmou lançar no Fluxo Institucional - 2.5.2.3
+  { category: 'Institucional - 2.5.2.3', month: 4, planejado: 1000.0, fornecedor: '', tituloCompra: 'Plotagem de veículo', quantidade: null },
+  { category: 'Institucional - 2.5.2.3', month: 5, planejado: 1000.0, fornecedor: '', tituloCompra: 'Plotagem de veículo', quantidade: null },
+  { category: 'Institucional - 2.5.2.3', month: 2, planejado: 8000.0, fornecedor: '', tituloCompra: 'Reforma de veículos (Pintura)', quantidade: null },
+  { category: 'Institucional - 2.5.2.3', month: 3, planejado: 16000.0, fornecedor: '', tituloCompra: 'Reforma de veículos (Pintura)', quantidade: null },
+  { category: 'Institucional - 2.5.2.3', month: 5, planejado: 16000.0, fornecedor: '', tituloCompra: 'Reforma de veículos (Pintura)', quantidade: null },
+  { category: 'Institucional - 2.5.2.3', month: 7, planejado: 16000.0, fornecedor: '', tituloCompra: 'Reforma de veículos (Pintura)', quantidade: null },
+  { category: 'Institucional - 2.5.2.3', month: 9, planejado: 16000.0, fornecedor: '', tituloCompra: 'Reforma de veículos (Pintura)', quantidade: null },
 ];
 
 module.exports = { ENTRIES_2025_GHELPLUS };

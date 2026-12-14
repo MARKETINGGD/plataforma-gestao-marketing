@@ -1576,6 +1576,46 @@
       rows.map((r) => `<tr>${r.map((c) => `<td>${c === null || c === undefined ? '' : c}</td>`).join('')}</tr>`).join('')
     }</tbody></table>`;
   }
+  // 160ª rodada, pedido da Raquel: "no link externo, tbm deve ter o
+  // total de custo dos brindes" -- mesmo cálculo (valor do item × qtd em
+  // estoque, somado por praça) já adicionado no Controle Geral de dentro
+  // da Papoi (ver renderBrindesCatalog), só que aqui é 1 tabela só (o
+  // link já é travado numa marca só, via link.scopeKey), então não
+  // precisa de lógica por aba/marca.
+  function brindesShareCustoTotais(items) {
+    let pr = 0, sp = 0, pe = 0;
+    (items || []).forEach((r) => {
+      const valor = Number(r.valor) || 0;
+      pr += valor * (Number(r.estoquePR) || 0);
+      sp += valor * (Number(r.estoqueSP) || 0);
+      pe += valor * (Number(r.estoquePE) || 0);
+    });
+    return { pr, sp, pe, geral: pr + sp + pe };
+  }
+  function brindesShareCustoTfoot(items, colspanAntes, colspanDepois) {
+    const t = brindesShareCustoTotais(items);
+    return `<tfoot><tr id="brindesShareTotaisRow" class="brindes-catalog-totals">
+      <td colspan="${colspanAntes}">Total de custo do estoque (valor × quantidade)</td>
+      <td class="num" id="brindesShareTotalPR">${fmtMoney(t.pr)}</td>
+      <td class="num" id="brindesShareTotalSP">${fmtMoney(t.sp)}</td>
+      <td class="num" id="brindesShareTotalPE">${fmtMoney(t.pe)}</td>
+      <td class="num" id="brindesShareTotalGeral">${fmtMoney(t.geral)}</td>
+      <td colspan="${colspanDepois}"></td>
+    </tr></tfoot>`;
+  }
+  // Estado em memória dos itens da tabela editável do link externo
+  // (edição) -- só pra recalcular o rodapé de custo depois de cada
+  // "Salvar" de uma linha, sem precisar recarregar a página inteira (ver
+  // wireBrindesShareEditableTable abaixo).
+  let brindesShareEditableItemsState = [];
+  function brindesShareRecomputeTotaisFooter() {
+    const t = brindesShareCustoTotais(brindesShareEditableItemsState);
+    const pr = $('#brindesShareTotalPR'), sp = $('#brindesShareTotalSP'), pe = $('#brindesShareTotalPE'), geral = $('#brindesShareTotalGeral');
+    if (pr) pr.textContent = fmtMoney(t.pr);
+    if (sp) sp.textContent = fmtMoney(t.sp);
+    if (pe) pe.textContent = fmtMoney(t.pe);
+    if (geral) geral.textContent = fmtMoney(t.geral);
+  }
   // 68ª rodada: tabela editável do link externo de Brindes em modo
   // "edição" -- pede o nome de quem está editando (não tem login nesse
   // fluxo) e salva PR/SP/PE por linha, direto contra
@@ -1583,6 +1623,7 @@
   // routes/brindes.js). Total (coluna calculada) atualiza sozinho depois
   // de salvar, sem precisar recarregar a página inteira.
   function renderBrindesShareEditableTable(items, shareToken) {
+    brindesShareEditableItemsState = items.map((r) => ({ id: r.id, valor: r.valor, estoquePR: r.estoquePR, estoqueSP: r.estoqueSP, estoquePE: r.estoquePE }));
     const rows = items.map((r) => `
       <tr data-brinde-share-row="${r.id}">
         <td>${r.code || ''}</td>
@@ -1602,7 +1643,7 @@
         <label>Seu nome <span class="muted" style="font-weight:400;">(obrigatório pra salvar qualquer alteração -- fica registrado quem atualizou)</span></label>
         <input type="text" id="sharePublicEditorName" placeholder="Como você quer aparecer no registro">
       </div>
-      <table class="data-table"><thead><tr><th>Código</th><th>Item</th><th>Múltiplo</th><th>Valor</th><th>Estoque PR</th><th>Estoque SP</th><th>Estoque PE</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+      <table class="data-table"><thead><tr><th>Código</th><th>Item</th><th>Múltiplo</th><th>Valor</th><th>Estoque PR</th><th>Estoque SP</th><th>Estoque PE</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody>${brindesShareCustoTfoot(items, 4, 2)}</table>
     `;
   }
   function wireBrindesShareEditableTable(shareToken) {
@@ -1628,6 +1669,15 @@
           const body = await res.json();
           if (!res.ok) throw new Error(body.error || 'Não foi possível salvar.');
           row.querySelector('.share-brinde-total').textContent = body.item.estoqueTotal;
+          // 160ª rodada: recalcula o rodapé de custo total com o valor
+          // recém-salvo (não o que a pessoa digitou e ainda não confirmou).
+          const cacheItem = brindesShareEditableItemsState.find((it) => it.id === id);
+          if (cacheItem) {
+            cacheItem.estoquePR = body.item.estoquePR;
+            cacheItem.estoqueSP = body.item.estoqueSP;
+            cacheItem.estoquePE = body.item.estoquePE;
+            brindesShareRecomputeTotaisFooter();
+          }
           msgEl.textContent = 'Salvo!';
           setTimeout(() => { msgEl.textContent = ''; }, 4000);
         } catch (e) {
@@ -1787,8 +1837,16 @@
       if (data.mode === 'edicao') {
         html = renderBrindesShareEditableTable(items, shareToken);
       } else {
-        const rows = items.map((r) => [r.code || '', r.item, r.multiplo || '', fmtMoney(r.valor), r.estoquePR, r.estoqueSP, r.estoquePE, r.estoqueTotal, r.status || '']);
-        html = publicTableHtml(['Código', 'Item', 'Múltiplo', 'Valor', 'Estoque PR', 'Estoque SP', 'Estoque PE', 'Total', 'Status'], rows);
+        // 160ª rodada, pedido da Raquel: "no link externo, tbm deve ter o
+        // total de custo dos brindes" -- igual ao modo "edição" acima,
+        // mas aqui a tabela é só leitura (publicTableHtml não suporta
+        // rodapé), então monta a tabela na mão pra poder acrescentar o
+        // <tfoot> de totais.
+        const rows = items.map((r) => `<tr>
+          <td>${r.code || ''}</td><td>${escapeHtml(r.item || '')}</td><td>${r.multiplo || ''}</td><td>${fmtMoney(r.valor)}</td>
+          <td>${r.estoquePR}</td><td>${r.estoqueSP}</td><td>${r.estoquePE}</td><td>${r.estoqueTotal}</td><td>${r.status || ''}</td>
+        </tr>`).join('');
+        html = `<table class="data-table"><thead><tr><th>Código</th><th>Item</th><th>Múltiplo</th><th>Valor</th><th>Estoque PR</th><th>Estoque SP</th><th>Estoque PE</th><th>Total</th><th>Status</th></tr></thead><tbody>${rows}</tbody>${brindesShareCustoTfoot(items, 4, 1)}</table>`;
       }
     } else if (resource === 'brindesSaidas') {
       const items = data.items || [];

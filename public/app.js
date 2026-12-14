@@ -5746,21 +5746,29 @@
     $('#sumRealizado').textContent = fmtMoney(totalReal);
     $('#sumDiferenca').textContent = fmtMoney(totalReal - totalPlan);
 
-    // 171ª rodada, pedido da Raquel: colore os 3 cartões (Planejado/
-    // Realizado/Diferença) conforme a comparação geral -- realizado igual
-    // ao planejado fica amarelo, realizado MAIOR (estourou) fica vermelho,
-    // realizado MENOR (sobrou orçamento) fica verde. Usa um epsilon de
-    // centavo pra não cair em "vermelho"/"verde" por erro de arredondamento
-    // quando os dois valores são, na prática, iguais.
+    // 171ª rodada, pedido da Raquel: colore APENAS o cartão "Diferença"
+    // conforme a comparação geral -- realizado igual ao planejado fica
+    // amarelo, realizado MAIOR (estourou) fica vermelho, realizado MENOR
+    // (sobrou orçamento) fica verde. Usa um epsilon de centavo pra não cair
+    // em "vermelho"/"verde" por erro de arredondamento quando os dois
+    // valores são, na prática, iguais.
+    // Correção: a primeira versão desta rodada coloria os 3 cartões
+    // (Planejado/Realizado/Diferença); a Raquel confirmou que só o cartão
+    // "Diferença" deve mudar de cor -- Planejado e Realizado ficam sempre
+    // na cor padrão. Por isso os dois são limpos aqui também, pra desfazer
+    // a cor que ficou neles enquanto o bug esteve no ar.
     const diffCents = Math.round((totalReal - totalPlan) * 100);
     const budgetSummaryColorClass = diffCents === 0
       ? 'summary-card-yellow'
       : (diffCents > 0 ? 'summary-card-red' : 'summary-card-green');
-    [summaryCardPlan, summaryCardReal, summaryCardDiff].forEach((card) => {
+    [summaryCardPlan, summaryCardReal].forEach((card) => {
       if (!card) return;
       card.classList.remove('summary-card-green', 'summary-card-yellow', 'summary-card-red');
-      card.classList.add(budgetSummaryColorClass);
     });
+    if (summaryCardDiff) {
+      summaryCardDiff.classList.remove('summary-card-green', 'summary-card-yellow', 'summary-card-red');
+      summaryCardDiff.classList.add(budgetSummaryColorClass);
+    }
 
     if (budgetTab === 'planejado' || budgetTab === 'realizado') {
       renderBudgetPivot(budgetTab, canEdit);

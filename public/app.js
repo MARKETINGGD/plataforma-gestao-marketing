@@ -14602,15 +14602,33 @@
       const feiraAnoPadrao = f.anoOrcamento || f.ano;
       const itensRows = (f.itens || []).slice().sort((a, b) => a.nome.localeCompare(b.nome)).map((it) => {
         const itTotal = it.total !== null && it.total !== undefined ? Number(it.total) : feiraItemTotal(it.valores);
-        const itAno = it.anoOrcamento || feiraAnoPadrao;
-        const itAnoOverride = !!it.anoOrcamento && it.anoOrcamento !== feiraAnoPadrao;
+        // 165ª rodada: o ano de um item deixou de ser sempre único -- um
+        // mesmo item pode ter parcelas em anos diferentes (ver
+        // routes/feiras.js, `valoresAno`). Por isso aqui olhamos só os
+        // meses que TÊM valor lançado, e mostramos todos os anos
+        // realmente usados (ex.: "2026 / 2027"), não um ano só.
+        const anoPadraoItem = it.anoOrcamento || feiraAnoPadrao;
+        const anosUsados = new Set();
+        (it.valores || []).forEach((v, idx) => {
+          if (v === null || v === undefined || v === 0) return;
+          const anoDoMes = (it.valoresAno && it.valoresAno[idx]) || anoPadraoItem;
+          anosUsados.add(anoDoMes);
+        });
+        const anosArr = Array.from(anosUsados).sort((a, b) => a - b);
+        const itAnoLabel = anosArr.length ? anosArr.join(' / ') : anoPadraoItem;
+        let itAnoBadge = '';
+        if (anosArr.length > 1) {
+          itAnoBadge = ' <span class="feira-item-import-tag" title="Parcelas deste item em anos diferentes">múltiplos anos</span>';
+        } else if (anosArr.length === 1 && anosArr[0] !== feiraAnoPadrao) {
+          itAnoBadge = ' <span class="feira-item-import-tag" title="Ano diferente do padrão da feira (' + feiraAnoPadrao + ')">diferente</span>';
+        }
         return `
           <tr>
             <td>${escapeHtml(it.nome)}${it.origem === 'import' ? '<span class="feira-item-import-tag">importado</span>' : ''}</td>
             <td>${it.fornecedor ? escapeHtml(it.fornecedor) : '—'}</td>
             <td>${it.quantidade !== null && it.quantidade !== undefined ? it.quantidade : '—'}</td>
             <td>${fmtMoney(itTotal)}</td>
-            <td>${itAno}${itAnoOverride ? ' <span class="feira-item-import-tag" title="Ano diferente do padrão da feira (' + feiraAnoPadrao + ')">diferente</span>' : ''}</td>
+            <td>${itAnoLabel}${itAnoBadge}</td>
             <td>${it.observacoes ? escapeHtml(it.observacoes) : '—'}</td>
             <td>${canEditFeiras() ? `<button class="btn-link" data-edit-feira-item="${f.id}|${it.id}">Editar</button> <button class="btn-link danger" data-del-feira-item="${f.id}|${it.id}">Excluir</button>` : ''}</td>
           </tr>`;
@@ -14828,10 +14846,23 @@
     }
   };
 
-  function renderFeiraItemMonths(valores) {
+  // 165ª rodada, pedido da Raquel: "preciso lançar 1 única vez e que as
+  // parcelas se adequem conforme o ano de pagamento" -- cada mês do grid
+  // ganhou um 2º campinho (bem discreto, abaixo do valor) pra marcar o
+  // ANO daquele mês especificamente, só quando precisar ser diferente do
+  // padrão do item/feira (placeholder já mostra qual ano vai valer se
+  // deixar em branco). Serve pro caso de um item só ter parcelas em anos
+  // diferentes (ex.: Dezembro ainda em 2026, Janeiro/Fevereiro já em
+  // 2027) -- ver sanitizeItem/createBudgetEntriesForItem em
+  // routes/feiras.js.
+  function renderFeiraItemMonths(valores, valoresAno, anoPadraoItem) {
     const wrap = $('#feiraItemFormMonths');
     wrap.innerHTML = MESES_CURTO.map((m, idx) => `
-      <div><label>${m}</label><input type="number" step="0.01" data-month-input="${idx}" value="${valores && valores[idx] !== null && valores[idx] !== undefined ? valores[idx] : ''}"></div>
+      <div>
+        <label>${m}</label>
+        <input type="number" step="0.01" data-month-input="${idx}" value="${valores && valores[idx] !== null && valores[idx] !== undefined ? valores[idx] : ''}">
+        <input type="number" step="1" class="feira-item-month-ano" data-month-ano-input="${idx}" value="${valoresAno && valoresAno[idx] !== null && valoresAno[idx] !== undefined ? valoresAno[idx] : ''}" placeholder="${anoPadraoItem || ''}" title="Ano deste mês, se for diferente do padrão (${anoPadraoItem || 'da feira'})">
+      </div>
     `).join('');
     $all('[data-month-input]').forEach((inp) => { inp.oninput = updateFeiraItemFormTotal; });
     updateFeiraItemFormTotal();
@@ -14840,6 +14871,12 @@
     return MESES_CURTO.map((m, idx) => {
       const v = $(`[data-month-input="${idx}"]`).value;
       return v === '' ? null : Number(v);
+    });
+  }
+  function readFeiraItemMonthsAno() {
+    return MESES_CURTO.map((m, idx) => {
+      const v = $(`[data-month-ano-input="${idx}"]`).value;
+      return v === '' ? null : parseInt(v, 10);
     });
   }
   function updateFeiraItemFormTotal() {
@@ -14863,10 +14900,15 @@
     $('#feiraItemFormAnoOrcamento').value = item && item.anoOrcamento ? item.anoOrcamento : '';
     const feiraDoItem = feirasItems.find((f) => f.id === feiraId);
     const anoPadraoFeira = feiraDoItem ? (feiraDoItem.anoOrcamento || feiraDoItem.ano) : null;
+    // 165ª rodada: esse é o ano "padrão" pra quem não marcar nada no mês
+    // específico (ver renderFeiraItemMonths/anoPadraoItem abaixo) -- o
+    // próprio campo do item só muda o padrão; cada mês ainda pode
+    // divergir dele individualmente.
+    const anoPadraoItem = (item && item.anoOrcamento) || anoPadraoFeira;
     $('#feiraItemFormAnoOrcamentoHint').textContent = anoPadraoFeira
-      ? `Em branco, usa o ano padrão desta feira: ${anoPadraoFeira}.`
+      ? `Em branco, usa o ano padrão desta feira: ${anoPadraoFeira}. Precisa de um mês num ano diferente (ex.: parcela que só cai no ano seguinte)? Marque o ano só naquele mês, no campinho pequeno abaixo do valor.`
       : '';
-    renderFeiraItemMonths(item ? item.valores : null);
+    renderFeiraItemMonths(item ? item.valores : null, item ? item.valoresAno : null, anoPadraoItem);
     $('#feiraItemFormError').hidden = true;
     $('#feiraItemFormWrap').hidden = false;
   }
@@ -14884,7 +14926,8 @@
       quantidade: $('#feiraItemFormQuantidade').value || null,
       observacoes: $('#feiraItemFormObservacoes').value.trim(),
       anoOrcamento: $('#feiraItemFormAnoOrcamento').value || null,
-      valores: readFeiraItemMonths()
+      valores: readFeiraItemMonths(),
+      valoresAno: readFeiraItemMonthsAno()
     };
     try {
       if (editingFeiraItemId) {

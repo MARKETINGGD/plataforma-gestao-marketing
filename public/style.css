@@ -388,6 +388,10 @@ button{font-weight:700;}
 .feira-item-months div{display:flex;flex-direction:column;}
 .feira-item-months label{font-size:11px;color:var(--muted);margin:0 0 2px;}
 .feira-item-months input{width:100%;padding:6px;border:1px solid var(--border);border-radius:6px;font-size:13px;}
+/* 165ª rodada: campinho pequeno de ano por mês, discreto por padrão (só
+   precisa ser usado quando aquela parcela cai num ano diferente do
+   padrão do item/feira). */
+.feira-item-months input.feira-item-month-ano{margin-top:3px;padding:3px 4px;font-size:11px;color:var(--muted);}
 .feira-card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px 20px;margin-bottom:16px;}
 .feira-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px;}
 .feira-card-head h3{margin:0;font-size:16px;}

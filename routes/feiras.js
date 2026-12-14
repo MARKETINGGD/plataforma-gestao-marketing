@@ -71,16 +71,47 @@ function sanitizeValores(raw) {
 // FEIRA inteira (`feira.anoOrcamento`, ver 163ª rodada) -- bom pra feira
 // cujo gasto cai inteiro num ano diferente do nome do evento, mas não
 // resolve quando a MESMA feira tem itens/parcelas em anos diferentes
-// (ex.: sinal já pago em 2026, saldo que só vence em 2027). Agora cada
-// ITEM pode ter seu próprio `anoOrcamento` (opcional); quando vazio,
-// continua herdando o da feira (ou o `feira.ano`, como sempre) -- nada
-// muda pra quem nunca precisou disso. Pra lançar a mesma despesa em dois
-// anos, a Raquel cadastra dois itens (um por ano), cada um só com os
-// meses/valores daquele ano -- ver createBudgetEntriesForItem abaixo.
+// (ex.: sinal já pago em 2026, saldo que só vence em 2027). Por isso cada
+// ITEM ganhou um `anoOrcamento` próprio (opcional); quando vazio, herda o
+// da feira (ou o `feira.ano`), como sempre.
+//
+// 165ª rodada, pedido da Raquel: testando a 164ª na prática, ela viu que
+// um `anoOrcamento` por ITEM ainda não bastava -- o MESMO item (ex.:
+// "Montagem", um único pagamento/parcelamento) tem parcela de dezembro
+// já paga em 2026 e parcelas de janeiro/fevereiro que só caem em 2027:
+// "não, eu preciso lançar 1 única vez e que as parcelas se adequem
+// conforme o ano de pagamento. No budget as parcelas devem ficar cada
+// uma em seu respectivo mes e ano e na aba da feira, deve ter tudo que
+// foi pago dela, p que eu possa ver o valor total dela." -- ou seja: UM
+// item só, com um valor por mês, cada mês podendo cair num ano diferente
+// do outro, e o total do item (aba Feiras) continua somando tudo, não
+// importa o ano de cada parcela.
+//
+// Daí o novo campo `valoresAno` (opcional, 12 posições, igual `valores`):
+// o ano de CADA mês individualmente, usado quando precisa ser diferente
+// do padrão do item. Quando um mês não tem override (`valoresAno[idx]`
+// vazio), continua usando `item.anoOrcamento || feira.anoOrcamento ||
+// feira.ano`, exatamente como na 164ª rodada -- nada muda pra quem nunca
+// precisou disso. `item.anoOrcamento` continua existindo como o "padrão
+// do item inteiro" (pra quando TODOS os meses do item caem no mesmo ano,
+// diferente do padrão da feira -- "se é pago todo no mesmo ano", como a
+// própria Raquel descreveu); `valoresAno` é o ajuste fino mês a mês,
+// usado só quando um item de verdade precisa se partir em mais de um
+// ano. Ver createBudgetEntriesForItem abaixo, que agora calcula o ano
+// mês a mês em vez de um único ano pro item inteiro.
 function numOrNullAno(v) {
   if (v === null || v === undefined || v === '') return null;
   const n = parseInt(v, 10);
   return n ? n : null;
+}
+// 12 posições, Janeiro (índice 0) a Dezembro (índice 11) -- mesmo índice
+// de `valores`; cada posição é o ano (ou null = "usa o padrão do item")
+// daquele mês especificamente. Ver comentário acima (165ª rodada).
+function sanitizeValoresAno(raw) {
+  const arr = Array.isArray(raw) ? raw : [];
+  const out = [];
+  for (let i = 0; i < 12; i++) out.push(numOrNullAno(arr[i]));
+  return out;
 }
 function sanitizeItem(body, existing) {
   const it = existing ? { ...existing } : { id: nanoid(), origem: 'manual', budgetEntryIds: [] };
@@ -91,6 +122,8 @@ function sanitizeItem(body, existing) {
   if (body.anoOrcamento !== undefined) it.anoOrcamento = numOrNullAno(body.anoOrcamento);
   if (body.valores !== undefined) it.valores = sanitizeValores(body.valores);
   if (!it.valores) it.valores = sanitizeValores([]);
+  if (body.valoresAno !== undefined) it.valoresAno = sanitizeValoresAno(body.valoresAno);
+  if (!it.valoresAno) it.valoresAno = sanitizeValoresAno([]);
   it.total = it.valores.reduce((s, v) => s + (v || 0), 0);
   return it;
 }
@@ -144,6 +177,16 @@ function removeBudgetEntriesForItem(item) {
 // sobre o da feira -- pra quando a MESMA feira tem itens em anos
 // diferentes (ex.: sinal pago em 2026, saldo que só vence em 2027). Sem
 // isso dava pra corrigir o ano da feira inteira, mas não item por item.
+//
+// 165ª rodada: o ano agora é calculado MÊS A MÊS, não mais um único valor
+// pro item inteiro -- `item.valoresAno[idx]` (quando preenchido) tem
+// prioridade sobre `item.anoOrcamento`, que por sua vez continua caindo
+// pra `feira.anoOrcamento || feira.ano` quando nenhum dos dois estiver
+// definido. Isso deixa um ÚNICO item lançar parcelas em anos diferentes
+// (ex.: Dezembro em 2026, Janeiro/Fevereiro em 2027), cada uma indo pro
+// lançamento certo no Budget -- e o total do item (aba Feiras, que soma
+// `valores` sem olhar ano nenhum) continua mostrando tudo que já foi
+// pago dele, não importa o ano de cada parcela.
 function createBudgetEntriesForItem(feira, item, req, realizadoPorMes) {
   // 159ª rodada: feira sem fluxo (agora opcional, pedido da Raquel) não
   // lança nada no Budget -- nunca cria um lançamento com `category`
@@ -153,10 +196,12 @@ function createBudgetEntriesForItem(feira, item, req, realizadoPorMes) {
   const now = new Date().toISOString();
   const ids = [];
   const valores = item.valores || [];
-  const anoLancamento = item.anoOrcamento || feira.anoOrcamento || feira.ano;
+  const valoresAno = item.valoresAno || [];
+  const anoPadraoItem = item.anoOrcamento || feira.anoOrcamento || feira.ano;
   for (let idx = 0; idx < 12; idx++) {
     const month = idx + 1;
     const valor = valores[idx];
+    const anoDoMes = valoresAno[idx] || anoPadraoItem;
     const temValor = valor !== null && valor !== undefined && valor !== 0;
     const realizadoExistente = (realizadoPorMes && realizadoPorMes[month] !== undefined) ? realizadoPorMes[month] : null;
     const temRealizado = realizadoExistente !== null && realizadoExistente !== undefined;
@@ -165,7 +210,7 @@ function createBudgetEntriesForItem(feira, item, req, realizadoPorMes) {
       id: nanoid(),
       brand: feira.brand,
       category: feira.fluxo,
-      year: anoLancamento,
+      year: anoDoMes,
       month,
       planejado: temValor ? valor : null,
       realizado: realizadoExistente,

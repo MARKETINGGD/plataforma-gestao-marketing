@@ -93,6 +93,11 @@ app.use('/api/acoes-sazonais', require('./routes/acoesSazonais'));
 // pra granular está documentada em cada um desses arquivos).
 require('./utils/seedBudget2026GhelplusGranular').seedBudget2026GhelplusGranular();
 require('./utils/seedBudget2026DebaccoGranular').seedBudget2026DebaccoGranular();
+// 172ª rodada: a planilha antiga do GhelPlus só tinha valores 2025 na aba
+// "BUDGET PLANEJADO 2025" (sem aba Realizado 2025), e o Budget da Papoi
+// estava zerado pra 2025 — ver utils/seedBudget2025Ghelplus.js (não inclui
+// Feiras e Eventos nem Transporte de propósito, ver nota no próprio seed).
+require('./utils/seedBudget2025Ghelplus').seedBudget2025Ghelplus();
 // 41ª rodada: importação única do histórico de feiras (FEICON/GhelPlus
 // 2025+2026 — ver utils/seedFeirasGhelplus2025_2026.js). ExpoRevestir/De
 // Bacco entrou na 42ª rodada, quando a Raquel mandou o link certo — ver

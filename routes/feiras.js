@@ -113,6 +113,14 @@ function removeBudgetEntriesForItem(item) {
 // percorre os 12 meses (não só os com valor de Planejado) pra nunca
 // descartar silenciosamente um mês que já tem Realizado lançado, mesmo
 // que o Planejado daquele mês tenha sido zerado/apagado na Feira.
+//
+// 163ª rodada: o lançamento usa `feira.anoOrcamento` quando preenchido,
+// em vez de sempre `feira.ano` -- a maioria das feiras não precisa disso
+// (ano do evento = ano do orçamento), mas "ExpoRevestir 2027" (De Bacco)
+// é o ano do EVENTO, enquanto o gasto de verdade foi todo pago em 2026
+// (ver utils/linkExpoRevestir2027FeiraItemsToBudget163.js, que seta esse
+// campo) -- sem isso, editar um item dessa feira pela tela lançava no
+// Budget de 2027 (onde a Raquel nunca ia olhar), nunca no de 2026.
 function createBudgetEntriesForItem(feira, item, req, realizadoPorMes) {
   // 159ª rodada: feira sem fluxo (agora opcional, pedido da Raquel) não
   // lança nada no Budget -- nunca cria um lançamento com `category`
@@ -122,6 +130,7 @@ function createBudgetEntriesForItem(feira, item, req, realizadoPorMes) {
   const now = new Date().toISOString();
   const ids = [];
   const valores = item.valores || [];
+  const anoLancamento = feira.anoOrcamento || feira.ano;
   for (let idx = 0; idx < 12; idx++) {
     const month = idx + 1;
     const valor = valores[idx];
@@ -133,7 +142,7 @@ function createBudgetEntriesForItem(feira, item, req, realizadoPorMes) {
       id: nanoid(),
       brand: feira.brand,
       category: feira.fluxo,
-      year: feira.ano,
+      year: anoLancamento,
       month,
       planejado: temValor ? valor : null,
       realizado: realizadoExistente,

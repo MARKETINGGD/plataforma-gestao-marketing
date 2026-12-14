@@ -182,6 +182,20 @@ require('./utils/linkExpoRevestir2027FeiraItemsToBudget161').linkExpoRevestir202
 // corresponderem a nenhum (ver utils/linkExpoRevestir2027FeiraItemsToBudget162.js).
 require('./utils/linkExpoRevestir2027FeiraItemsToBudget162').linkExpoRevestir2027FeiraItemsToBudget162();
 
+// 163ª rodada, pedido da Raquel depois de conferir a lista definitiva da
+// feira "ExpoRevestir 2027" (De Bacco) contra o Budget: "isso é tudo que
+// deve estar lançado... esses valores estão corretos... isso é o que
+// esta no budget e que vc deve alterar, para ficar exatamente igual ao
+// que esta cadastrado nas feiras" + "quero que ajuste p que bate
+// certinho nos dois lugares, e que esteja dentro do realizado". Faz a
+// reconciliação definitiva (apaga tudo que sobrou de errado/órfão e
+// recria do zero, Planejado=Realizado=valor atual da Feira) e corrige o
+// "ano orçamentário" dessa feira pra 2026 de vez, pra edições futuras
+// pela tela também lançarem sempre no ano certo (ver
+// utils/linkExpoRevestir2027FeiraItemsToBudget163.js e o comentário sobre
+// `anoOrcamento` em routes/feiras.js).
+require('./utils/linkExpoRevestir2027FeiraItemsToBudget163').linkExpoRevestir2027FeiraItemsToBudget163();
+
 // 158ª rodada, item #122, 5º ajuste: para retroativamente qualquer
 // cronômetro que tenha ficado preso rodando numa demanda que já estava
 // concluída/arquivada ANTES da correção de pararCronometrosRodando() subir

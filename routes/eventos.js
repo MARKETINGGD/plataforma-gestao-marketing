@@ -234,13 +234,16 @@ router.get('/:id', requireAuth, requireEventosView, (req, res) => {
 });
 
 router.post('/', requireAuth, requireEventosEdit, (req, res) => {
-  const { brand, nome, ano, fluxo, informacoes } = req.body || {};
+  const { brand, nome, ano, fluxo, informacoes, dataInicio, dataFim } = req.body || {};
   const nomeTrim = str(nome);
   if (!nomeTrim) return res.status(400).json({ error: 'Informe o nome do evento.' });
   const anoNum = parseInt(ano, 10);
   if (!anoNum) return res.status(400).json({ error: 'Informe o ano do evento.' });
   const brandValid = validBrand(brand);
   const now = new Date().toISOString();
+  // 160ª rodada (pedido da Raquel: nova Agenda com calendário mensal) --
+  // mesmo padrão aplicado em Feiras (ver routes/feiras.js): dataInicio/
+  // dataFim opcionais, dataFim vazia = evento de 1 dia só.
   const evento = {
     id: nanoid(),
     brand: brandValid,
@@ -248,6 +251,8 @@ router.post('/', requireAuth, requireEventosEdit, (req, res) => {
     ano: anoNum,
     fluxo: fluxoValido(brandValid, fluxo),
     informacoes: str(informacoes),
+    dataInicio: str(dataInicio),
+    dataFim: str(dataFim) || str(dataInicio),
     arquivos: [],
     links: [],
     itens: [],
@@ -273,7 +278,7 @@ router.post('/', requireAuth, requireEventosEdit, (req, res) => {
 router.put('/:id', requireAuth, requireEventosEdit, (req, res) => {
   const existing = db.get('eventos').find({ id: req.params.id }).value();
   if (!existing) return res.status(404).json({ error: 'Evento não encontrado.' });
-  const { brand, nome, ano, fluxo, informacoes } = req.body || {};
+  const { brand, nome, ano, fluxo, informacoes, dataInicio, dataFim } = req.body || {};
   const updates = { updatedAt: new Date().toISOString(), updatedBy: req.user.name, updatedById: req.user.id };
   if (brand !== undefined) updates.brand = validBrand(brand);
   if (nome !== undefined) updates.nome = str(nome);
@@ -281,6 +286,8 @@ router.put('/:id', requireAuth, requireEventosEdit, (req, res) => {
   const brandFinal = updates.brand || existing.brand;
   if (fluxo !== undefined) updates.fluxo = fluxoValido(brandFinal, fluxo);
   if (informacoes !== undefined) updates.informacoes = str(informacoes);
+  if (dataInicio !== undefined) updates.dataInicio = str(dataInicio);
+  if (dataFim !== undefined) updates.dataFim = str(dataFim) || updates.dataInicio || existing.dataInicio || '';
   db.get('eventos').find({ id: req.params.id }).assign(updates).write();
   logAudit({ user: req.user, entityType: 'evento', entityId: existing.id, entityLabel: `${updates.nome || existing.nome} ${updates.ano || existing.ano}`, action: 'update', details: 'Evento atualizado' });
   const updatedEvento = db.get('eventos').find({ id: req.params.id }).value();

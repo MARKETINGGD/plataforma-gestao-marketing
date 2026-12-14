@@ -45,6 +45,8 @@ app.use('/api/feiras', require('./routes/feiras'));
 // Eventos (rodada "Feiras e Eventos", pedido da Raquel) — mesmo formato de
 // Feiras acima, módulo próprio. Ver routes/eventos.js.
 app.use('/api/eventos', require('./routes/eventos'));
+app.use('/api/captacoes', require('./routes/captacoes'));
+app.use('/api/agenda', require('./routes/agenda'));
 app.use('/api/integrations', require('./routes/integrations'));
 app.use('/api/chat', require('./routes/chat'));
 // Notificação push de verdade, funciona com o app fechado (81ª rodada) —

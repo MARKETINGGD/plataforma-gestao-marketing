@@ -2571,6 +2571,7 @@
         if (b.dataset.view === 'fornecedores') loadFornecedores();
         if (b.dataset.view === 'agendamento') loadSocialPosts();
         if (b.dataset.view === 'cronograma') loadCronograma();
+        if (b.dataset.view === 'agenda') loadAgenda();
         if (b.dataset.view === 'influencers') loadInfluencers();
         if (b.dataset.view === 'influencer-analises') { $('#analiseFormWrap').hidden = true; loadInfluencerAnalises(); }
         if (b.dataset.view === 'influencer-propostas') { $('#propostaFormWrap').hidden = true; loadInfluencerPropostas(); }
@@ -14662,6 +14663,8 @@
     $('#feiraFormBrand').value = feira ? feira.brand : 'debacco';
     $('#feiraFormNome').value = feira ? feira.nome : '';
     $('#feiraFormAno').value = feira ? feira.ano : new Date().getFullYear();
+    $('#feiraFormDataInicio').value = feira ? (feira.dataInicio || '') : '';
+    $('#feiraFormDataFim').value = feira ? (feira.dataFim || '') : '';
     $('#feiraFormInformacoes').value = feira ? (feira.informacoes || '') : '';
     await fillFeiraFluxoSelect($('#feiraFormBrand').value, feira ? feira.fluxo : null);
     $('#feiraFormBrand').onchange = () => fillFeiraFluxoSelect($('#feiraFormBrand').value, null);
@@ -14726,7 +14729,9 @@
       nome: $('#feiraFormNome').value.trim(),
       ano: $('#feiraFormAno').value,
       fluxo: $('#feiraFormFluxo').value,
-      informacoes: $('#feiraFormInformacoes').value.trim()
+      informacoes: $('#feiraFormInformacoes').value.trim(),
+      dataInicio: $('#feiraFormDataInicio').value,
+      dataFim: $('#feiraFormDataFim').value
     };
     if (!payload.nome) {
       $('#feiraFormError').textContent = 'Informe o nome da feira.';
@@ -15004,6 +15009,8 @@
     $('#eventoFormBrand').value = evento ? evento.brand : 'debacco';
     $('#eventoFormNome').value = evento ? evento.nome : '';
     $('#eventoFormAno').value = evento ? evento.ano : new Date().getFullYear();
+    $('#eventoFormDataInicio').value = evento ? (evento.dataInicio || '') : '';
+    $('#eventoFormDataFim').value = evento ? (evento.dataFim || '') : '';
     $('#eventoFormInformacoes').value = evento ? (evento.informacoes || '') : '';
     await fillEventoFluxoSelect($('#eventoFormBrand').value, evento ? evento.fluxo : null);
     $('#eventoFormBrand').onchange = () => fillEventoFluxoSelect($('#eventoFormBrand').value, null);
@@ -15062,7 +15069,9 @@
       nome: $('#eventoFormNome').value.trim(),
       ano: $('#eventoFormAno').value,
       fluxo: $('#eventoFormFluxo').value,
-      informacoes: $('#eventoFormInformacoes').value.trim()
+      informacoes: $('#eventoFormInformacoes').value.trim(),
+      dataInicio: $('#eventoFormDataInicio').value,
+      dataFim: $('#eventoFormDataFim').value
     };
     if (!payload.nome) {
       $('#eventoFormError').textContent = 'Informe o nome do evento.';
@@ -15094,6 +15103,193 @@
     } catch (e) {
       $('#eventoFormError').textContent = e.message;
       $('#eventoFormError').hidden = false;
+    }
+  };
+
+  // ---------- Agenda (160ª rodada, pedido da Raquel: "criar menu agenda,
+  // ele deve ser um calendário mensal, mostrando os eventos, captações,
+  // feiras e imersões. Cada um deve ter uma cor e deve ser possível
+  // filtrar para ver apenas uma dessas coisas") ----------
+  // Mesmo padrão de calendário já usado em Cronograma/Ausências (grid
+  // domingo-sábado, mês atual destacado, chip clicável por item do dia).
+  // Os itens vêm todos prontos de GET /api/agenda (ver routes/agenda.js),
+  // que já agrega Feiras/Eventos/Captações/Ações Sazonais (imersões) --
+  // o filtro de mês é só no FRONT (mesmo padrão do Cronograma com
+  // socialPosts), e os checkboxes de tipo também.
+  let agendaCalMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  let agendaItens = [];
+  let editingCaptacaoId = null;
+
+  const AGENDA_TIPO_LABEL = { evento: 'Evento', feira: 'Feira', captacao: 'Captação', imersao: 'Imersão' };
+  const AGENDA_TIPO_HINT = {
+    evento: 'Esse evento é editado no módulo Eventos (menu Feiras e Eventos).',
+    feira: 'Essa feira é editada no módulo Feiras (menu Feiras e Eventos).',
+    imersao: 'Essa imersão é uma ação do tipo "Immersione" em Ações Sazonais -- edite por lá.',
+    captacao: ''
+  };
+
+  async function loadAgenda() {
+    try {
+      const data = await api('/api/agenda');
+      agendaItens = data.itens || [];
+    } catch (e) {
+      agendaItens = [];
+    }
+    renderAgendaCalendar();
+  }
+
+  function agendaFiltrosAtivos() {
+    return {
+      evento: $('#agendaFiltroEvento').checked,
+      feira: $('#agendaFiltroFeira').checked,
+      captacao: $('#agendaFiltroCaptacao').checked,
+      imersao: $('#agendaFiltroImersao').checked
+    };
+  }
+
+  function renderAgendaCalendar() {
+    const year = agendaCalMonth.getFullYear();
+    const month = agendaCalMonth.getMonth();
+    $('#agendaMonthLabel').textContent = `${MONTHS_FULL[month]} ${year}`;
+
+    const filtros = agendaFiltrosAtivos();
+    const itensVisiveis = agendaItens.filter((i) => filtros[i.tipo]);
+
+    const grid = $('#agendaCalGrid');
+    grid.innerHTML = '';
+    WEEKDAYS_SHORT.forEach((w) => {
+      const el = document.createElement('div');
+      el.className = 'cal-weekday';
+      el.textContent = w;
+      grid.appendChild(el);
+    });
+
+    const firstWeekday = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const daysInPrevMonth = new Date(year, month, 0).getDate();
+    const totalCells = Math.ceil((firstWeekday + daysInMonth) / 7) * 7;
+    const todayS = todayStr();
+
+    for (let i = 0; i < totalCells; i++) {
+      const dayOffset = i - firstWeekday + 1;
+      let cellYear = year, cellMonth = month, cellDay = dayOffset, otherMonth = false;
+      if (dayOffset < 1) {
+        cellMonth = month - 1; cellDay = daysInPrevMonth + dayOffset; otherMonth = true;
+        if (cellMonth < 0) { cellMonth = 11; cellYear -= 1; }
+      } else if (dayOffset > daysInMonth) {
+        cellMonth = month + 1; cellDay = dayOffset - daysInMonth; otherMonth = true;
+        if (cellMonth > 11) { cellMonth = 0; cellYear += 1; }
+      }
+      const cellDateStr = `${cellYear}-${String(cellMonth + 1).padStart(2, '0')}-${String(cellDay).padStart(2, '0')}`;
+
+      const cell = document.createElement('div');
+      cell.className = 'cal-day' + (otherMonth ? ' other-month' : '') + (cellDateStr === todayS ? ' today' : '');
+      const num = document.createElement('div');
+      num.className = 'cal-day-num';
+      num.textContent = cellDay;
+      cell.appendChild(num);
+
+      const dayItens = itensVisiveis.filter((it) => it.dataInicio <= cellDateStr && cellDateStr <= it.dataFim);
+      dayItens.forEach((it) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = `agenda-chip agenda-chip-${it.tipo}`;
+        const brandTxt = it.brand ? ` · ${BRAND_LABEL[it.brand] || it.brand}` : '';
+        chip.innerHTML = `<b>${escapeHtml(AGENDA_TIPO_LABEL[it.tipo] || it.tipo)}</b>${escapeHtml(it.titulo)}${escapeHtml(brandTxt)}`;
+        chip.onclick = () => openAgendaItem(it);
+        cell.appendChild(chip);
+      });
+
+      grid.appendChild(cell);
+    }
+  }
+
+  function openAgendaItem(it) {
+    if (it.tipo === 'captacao') {
+      openAgendaCaptacaoForm(it);
+    } else {
+      $('#agendaDetalhesTitulo').textContent = `${AGENDA_TIPO_LABEL[it.tipo]}: ${it.titulo}`;
+      const periodo = it.dataInicio === it.dataFim ? fmtDate(it.dataInicio) : `${fmtDate(it.dataInicio)} a ${fmtDate(it.dataFim)}`;
+      $('#agendaDetalhesInfo').textContent = `${periodo}${it.brand ? ' · ' + (BRAND_LABEL[it.brand] || it.brand) : ''}`;
+      $('#agendaDetalhesHint').textContent = AGENDA_TIPO_HINT[it.tipo] || '';
+      $('#agendaDetalhesWrap').hidden = false;
+    }
+  }
+  $('#agendaDetalhesFechar').onclick = () => { $('#agendaDetalhesWrap').hidden = true; };
+
+  $('#agendaPrevMonth').onclick = () => {
+    agendaCalMonth = new Date(agendaCalMonth.getFullYear(), agendaCalMonth.getMonth() - 1, 1);
+    renderAgendaCalendar();
+  };
+  $('#agendaNextMonth').onclick = () => {
+    agendaCalMonth = new Date(agendaCalMonth.getFullYear(), agendaCalMonth.getMonth() + 1, 1);
+    renderAgendaCalendar();
+  };
+  ['agendaFiltroEvento', 'agendaFiltroFeira', 'agendaFiltroCaptacao', 'agendaFiltroImersao'].forEach((id) => {
+    $('#' + id).onchange = renderAgendaCalendar;
+  });
+
+  function openAgendaCaptacaoForm(it) {
+    // `it` aqui é o item já serializado por GET /api/agenda (tem
+    // sourceId, não `id` de captação puro) -- tanto faz vir dali (clique
+    // num chip) quanto de null (botão "+ Nova Captação").
+    editingCaptacaoId = it ? it.sourceId : null;
+    $('#agendaCaptacaoFormTitle').textContent = it ? 'Editar captação' : 'Nova captação';
+    $('#agendaCaptacaoFormTitulo').value = it ? it.titulo : '';
+    $('#agendaCaptacaoFormBrand').value = it ? (it.brand || '') : '';
+    $('#agendaCaptacaoFormDataInicio').value = it ? it.dataInicio : '';
+    $('#agendaCaptacaoFormDataFim').value = it ? it.dataFim : '';
+    $('#agendaCaptacaoFormLocal').value = it ? (it.local || '') : '';
+    $('#agendaCaptacaoFormObs').value = it ? (it.observacoes || '') : '';
+    $('#agendaCaptacaoFormError').hidden = true;
+    $('#agendaCaptacaoFormDelete').hidden = !it;
+    $('#agendaDetalhesWrap').hidden = true;
+    $('#agendaCaptacaoFormWrap').hidden = false;
+  }
+  $('#agendaNovaCaptacaoBtn').onclick = () => openAgendaCaptacaoForm(null);
+  $('#agendaCaptacaoFormCancel').onclick = () => { $('#agendaCaptacaoFormWrap').hidden = true; };
+  $('#agendaCaptacaoFormSave').onclick = async () => {
+    const payload = {
+      titulo: $('#agendaCaptacaoFormTitulo').value.trim(),
+      brand: $('#agendaCaptacaoFormBrand').value,
+      dataInicio: $('#agendaCaptacaoFormDataInicio').value,
+      dataFim: $('#agendaCaptacaoFormDataFim').value,
+      local: $('#agendaCaptacaoFormLocal').value.trim(),
+      observacoes: $('#agendaCaptacaoFormObs').value.trim()
+    };
+    if (!payload.titulo) {
+      $('#agendaCaptacaoFormError').textContent = 'Informe o título da captação.';
+      $('#agendaCaptacaoFormError').hidden = false;
+      return;
+    }
+    if (!payload.dataInicio) {
+      $('#agendaCaptacaoFormError').textContent = 'Informe a data da captação.';
+      $('#agendaCaptacaoFormError').hidden = false;
+      return;
+    }
+    try {
+      if (editingCaptacaoId) {
+        await api('/api/captacoes/' + editingCaptacaoId, { method: 'PUT', body: JSON.stringify(payload) });
+      } else {
+        await api('/api/captacoes', { method: 'POST', body: JSON.stringify(payload) });
+      }
+      $('#agendaCaptacaoFormWrap').hidden = true;
+      await loadAgenda();
+    } catch (e) {
+      $('#agendaCaptacaoFormError').textContent = e.message;
+      $('#agendaCaptacaoFormError').hidden = false;
+    }
+  };
+  $('#agendaCaptacaoFormDelete').onclick = async () => {
+    if (!editingCaptacaoId) return;
+    if (!confirm('Excluir esta captação?')) return;
+    try {
+      await api('/api/captacoes/' + editingCaptacaoId, { method: 'DELETE' });
+      $('#agendaCaptacaoFormWrap').hidden = true;
+      await loadAgenda();
+    } catch (e) {
+      $('#agendaCaptacaoFormError').textContent = e.message;
+      $('#agendaCaptacaoFormError').hidden = false;
     }
   };
 

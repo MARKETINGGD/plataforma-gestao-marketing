@@ -242,6 +242,14 @@
         <button class="navlink" id="navDemandas" data-view="demandas">Demandas</button>
         <button class="navlink" id="navAgendamento" data-view="agendamento">Agendamento</button>
         <button class="navlink" id="navCronograma" data-view="cronograma">Cronograma</button>
+        <!-- 160ª rodada, pedido da Raquel: "criar menu agenda, ele deve ser
+             um calendário mensal, mostrando os eventos, captações, feiras e
+             imersões. Cada um deve ter uma cor e deve ser possível filtrar
+             para ver apenas uma dessas coisas" -- agrega datas que já
+             existem em Feiras/Eventos (campo novo) + Captações (módulo
+             novo) + Imersões (tipo de ação em Ações Sazonais, usando o
+             período que já tem). Ver routes/agenda.js. -->
+        <button class="navlink" id="navAgenda" data-view="agenda">Agenda</button>
         <!-- 89ª rodada, pedido da Raquel: "aidicione um sub menu em
              influencers, com o nome Análise de influencer" -- Influencers
              vira submenu (mesmo padrão de Budget/Produtos/Brindes/
@@ -2281,6 +2289,10 @@
             <div><label>Ano</label><input id="feiraFormAno" type="number" placeholder="2027"></div>
             <div><label>Fluxo (Budget) -- opcional, só se envolver pagamento</label><select id="feiraFormFluxo"></select></div>
           </div>
+          <div class="form-row">
+            <div><label>Data de início -- opcional, pra aparecer na Agenda</label><input id="feiraFormDataInicio" type="date"></div>
+            <div><label>Data de fim -- deixe em branco se for só 1 dia</label><input id="feiraFormDataFim" type="date"></div>
+          </div>
           <label>Informações</label>
           <textarea id="feiraFormInformacoes" rows="3" placeholder="Qualquer informação geral sobre a feira (contrato, contato do organizador, observações...)"></textarea>
 
@@ -2380,6 +2392,10 @@
           <div class="form-row">
             <div><label>Ano</label><input id="eventoFormAno" type="number" placeholder="2027"></div>
             <div><label>Fluxo (Budget)</label><select id="eventoFormFluxo"></select></div>
+          </div>
+          <div class="form-row">
+            <div><label>Data de início -- opcional, pra aparecer na Agenda</label><input id="eventoFormDataInicio" type="date"></div>
+            <div><label>Data de fim -- deixe em branco se for só 1 dia</label><input id="eventoFormDataFim" type="date"></div>
           </div>
           <label>Informações</label>
           <textarea id="eventoFormInformacoes" rows="3" placeholder="Qualquer informação geral sobre o evento (contrato, contato do organizador, observações...)"></textarea>
@@ -3244,6 +3260,72 @@
           <div id="cronogramaRelatorioContent"></div>
           <p id="cronogramaRelatorioEmpty" class="muted" hidden>Nenhum agendamento nesse ano.</p>
         </div>
+      </section>
+
+      <!-- Agenda (160ª rodada, pedido da Raquel: "criar menu agenda, ele
+           deve ser um calendário mensal, mostrando os eventos, captações,
+           feiras e imersões. Cada um deve ter uma cor e deve ser possível
+           filtrar para ver apenas uma dessas coisas") -- agrega datas que
+           já existem em Feiras/Eventos/Ações Sazonais (imersões) +
+           Captações (módulo novo, cadastrado direto aqui). Ver
+           routes/agenda.js e renderAgendaCalendar()/loadAgenda() em
+           app.js. -->
+      <section id="view-agenda" class="view" hidden>
+        <h2>Agenda</h2>
+        <p class="muted">Calendário mensal com Eventos, Feiras, Captações e Imersões -- cada tipo com uma cor, filtráveis abaixo. Feiras/Eventos/Imersões são editados nos módulos deles (Feiras, Eventos, Ações Sazonais); Captações são cadastradas direto aqui.</p>
+
+        <div class="agenda-filtros no-print">
+          <label class="agenda-filtro-item"><input type="checkbox" id="agendaFiltroEvento" checked><span class="agenda-dot agenda-dot-evento"></span> Eventos</label>
+          <label class="agenda-filtro-item"><input type="checkbox" id="agendaFiltroFeira" checked><span class="agenda-dot agenda-dot-feira"></span> Feiras</label>
+          <label class="agenda-filtro-item"><input type="checkbox" id="agendaFiltroCaptacao" checked><span class="agenda-dot agenda-dot-captacao"></span> Captações</label>
+          <label class="agenda-filtro-item"><input type="checkbox" id="agendaFiltroImersao" checked><span class="agenda-dot agenda-dot-imersao"></span> Imersões</label>
+          <button class="btn-primary" id="agendaNovaCaptacaoBtn" type="button" style="margin-left:auto;">+ Nova Captação</button>
+        </div>
+
+        <div id="agendaCaptacaoFormWrap" class="form-card" hidden>
+          <h3 id="agendaCaptacaoFormTitle">Nova captação</h3>
+          <input type="hidden" id="agendaCaptacaoFormId">
+          <div class="form-row">
+            <div><label>Título</label><input id="agendaCaptacaoFormTitulo" type="text" placeholder="Ex.: Captação catálogo verão"></div>
+            <div><label>Marca (opcional)</label>
+              <select id="agendaCaptacaoFormBrand">
+                <option value="">-- não se aplica --</option>
+                <option value="debacco">De Bacco</option>
+                <option value="ghelplus">GhelPlus</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div><label>Data de início</label><input id="agendaCaptacaoFormDataInicio" type="date"></div>
+            <div><label>Data de fim -- deixe em branco se for só 1 dia</label><input id="agendaCaptacaoFormDataFim" type="date"></div>
+          </div>
+          <label>Local (opcional)</label>
+          <input id="agendaCaptacaoFormLocal" type="text" placeholder="Ex.: Estúdio SP">
+          <label>Observações</label>
+          <textarea id="agendaCaptacaoFormObs" rows="2"></textarea>
+          <div id="agendaCaptacaoFormError" class="error" hidden></div>
+          <div class="form-actions">
+            <button id="agendaCaptacaoFormSave" class="btn-primary">Salvar</button>
+            <button id="agendaCaptacaoFormDelete" class="danger" type="button" hidden>Excluir</button>
+            <button id="agendaCaptacaoFormCancel" class="btn-secondary">Cancelar</button>
+          </div>
+        </div>
+
+        <div id="agendaDetalhesWrap" class="form-card" hidden>
+          <h3 id="agendaDetalhesTitulo"></h3>
+          <p id="agendaDetalhesInfo" class="muted"></p>
+          <p id="agendaDetalhesHint" class="muted"></p>
+          <div class="form-actions">
+            <button id="agendaDetalhesFechar" class="btn-secondary" type="button">Fechar</button>
+          </div>
+        </div>
+
+        <div class="cal-toolbar" id="agendaCalToolbar">
+          <button class="btn-secondary" id="agendaPrevMonth">← Mês anterior</button>
+          <h3 id="agendaMonthLabel"></h3>
+          <button class="btn-secondary" id="agendaNextMonth">Próximo mês →</button>
+        </div>
+        <div class="cal-grid" id="agendaCalGrid"></div>
       </section>
 
       <!-- Produtos (33ª rodada): "Análise de Concorrência" e "Lançamentos de

@@ -254,13 +254,18 @@ router.get('/:id', requireAuth, requireFeirasView, (req, res) => {
 });
 
 router.post('/', requireAuth, requireFeirasEdit, (req, res) => {
-  const { brand, nome, ano, fluxo, informacoes } = req.body || {};
+  const { brand, nome, ano, fluxo, informacoes, dataInicio, dataFim } = req.body || {};
   const nomeTrim = str(nome);
   if (!nomeTrim) return res.status(400).json({ error: 'Informe o nome da feira.' });
   const anoNum = parseInt(ano, 10);
   if (!anoNum) return res.status(400).json({ error: 'Informe o ano da feira.' });
   const brandValid = validBrand(brand);
   const now = new Date().toISOString();
+  // 160ª rodada (pedido da Raquel: nova Agenda com calendário mensal) --
+  // dataInicio/dataFim são opcionais (uma feira sem data exata ainda
+  // definida continua existindo normalmente, só não aparece na Agenda até
+  // alguém preencher). dataFim vazia com dataInicio preenchida = feira de
+  // 1 dia só (a Agenda trata esse caso igual: mesma data nos dois).
   const feira = {
     id: nanoid(),
     brand: brandValid,
@@ -268,6 +273,8 @@ router.post('/', requireAuth, requireFeirasEdit, (req, res) => {
     ano: anoNum,
     fluxo: fluxoValido(brandValid, fluxo),
     informacoes: str(informacoes),
+    dataInicio: str(dataInicio),
+    dataFim: str(dataFim) || str(dataInicio),
     arquivos: [],
     links: [],
     itens: [],
@@ -290,7 +297,7 @@ router.post('/', requireAuth, requireFeirasEdit, (req, res) => {
 router.put('/:id', requireAuth, requireFeirasEdit, (req, res) => {
   const existing = db.get('feiras').find({ id: req.params.id }).value();
   if (!existing) return res.status(404).json({ error: 'Feira não encontrada.' });
-  const { brand, nome, ano, fluxo, informacoes } = req.body || {};
+  const { brand, nome, ano, fluxo, informacoes, dataInicio, dataFim } = req.body || {};
   const updates = { updatedAt: new Date().toISOString(), updatedBy: req.user.name, updatedById: req.user.id };
   if (brand !== undefined) updates.brand = validBrand(brand);
   if (nome !== undefined) updates.nome = str(nome);
@@ -298,6 +305,8 @@ router.put('/:id', requireAuth, requireFeirasEdit, (req, res) => {
   const brandFinal = updates.brand || existing.brand;
   if (fluxo !== undefined) updates.fluxo = fluxoValido(brandFinal, fluxo);
   if (informacoes !== undefined) updates.informacoes = str(informacoes);
+  if (dataInicio !== undefined) updates.dataInicio = str(dataInicio);
+  if (dataFim !== undefined) updates.dataFim = str(dataFim) || updates.dataInicio || existing.dataInicio || '';
   db.get('feiras').find({ id: req.params.id }).assign(updates).write();
   logAudit({ user: req.user, entityType: 'feira', entityId: existing.id, entityLabel: `${updates.nome || existing.nome} ${updates.ano || existing.ano}`, action: 'update', details: 'Feira atualizada' });
   const updatedFeira = db.get('feiras').find({ id: req.params.id }).value();

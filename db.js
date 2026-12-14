@@ -105,6 +105,13 @@ db.defaults({
   // mês a mês, arquivos/links/informações), só que num módulo próprio,
   // separado do histórico de feiras. Ver routes/eventos.js.
   eventos: [],
+  // Captações (160ª rodada, pedido da Raquel: nova Agenda com calendário
+  // mensal mostrando eventos/feiras/captações/imersões) — "captação de
+  // conteúdo" (dias de gravação/fotos pra redes sociais, catálogo etc.),
+  // sem módulo de orçamento próprio como Feiras/Eventos: só título, data
+  // e observações, cadastrada direto pela tela da Agenda. Ver
+  // routes/captacoes.js.
+  captacoes: [],
   // Campanha Cooperada (43ª rodada, pedido da Raquel: botão novo logo
   // abaixo de Brindes) — cada registro é uma campanha cooperada com um
   // cliente/representante, separada por marca (De Bacco / GhelPlus), com

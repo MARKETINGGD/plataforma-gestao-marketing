@@ -278,6 +278,18 @@ const feirasStorage = multer.diskStorage({
 // também entram. Continua bloqueando .html e qualquer outro tipo (risco de
 // XSS armazenado se servido depois) -- só essa lista ampliada de
 // documento/imagem/PDF, nunca "qualquer arquivo".
+//
+// 167ª rodada, pedido da Raquel: "estou tentando adicionar os arquivos da
+// feira, mas eles n aparecem" -- o filtro checava só `file.mimetype` (o
+// Content-Type que o PRÓPRIO NAVEGADOR relata pra aquele arquivo). Em
+// alguns Windows, pra certas extensões (.docx, .xlsx, .csv etc.), o
+// navegador manda `application/octet-stream` (genérico) em vez do
+// mimetype correto -- aí o arquivo era rejeitado mesmo sendo um dos tipos
+// já permitidos, sem a Raquel necessariamente notar o aviso de erro.
+// Agora, quando o mimetype não bate com a lista mas a EXTENSÃO do nome do
+// arquivo bate com um dos tipos de documento já permitidos, aceita assim
+// mesmo -- só torna a mesma lista de sempre mais tolerante a esse detalhe
+// do navegador, nunca libera um tipo novo que já não estivesse nela.
 function documentoAmploOuImagemFileFilter(req, file, cb) {
   const DOCUMENTO_MIMETYPES = [
     'application/pdf',
@@ -293,7 +305,13 @@ function documentoAmploOuImagemFileFilter(req, file, cb) {
     'application/zip',
     'application/x-zip-compressed'
   ];
-  const tipoOk = (file.mimetype && file.mimetype.startsWith('image/')) || DOCUMENTO_MIMETYPES.includes(file.mimetype);
+  // 167ª rodada: mesmas extensões da lista de mimetypes acima (nunca .html
+  // nem nada fora dela), só como reforço pra quando o navegador manda um
+  // mimetype genérico/errado pro mesmo tipo de arquivo.
+  const DOCUMENTO_EXTENSOES = ['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.csv', '.txt', '.rtf', '.zip'];
+  const nomeOriginal = (file.originalname || '').toLowerCase();
+  const extensaoOk = DOCUMENTO_EXTENSOES.some((ext) => nomeOriginal.endsWith(ext));
+  const tipoOk = (file.mimetype && file.mimetype.startsWith('image/')) || DOCUMENTO_MIMETYPES.includes(file.mimetype) || extensaoOk;
   if (tipoOk) return cb(null, true);
   cb(new Error('Tipo de arquivo não permitido -- envie imagens, PDF, Word, Excel, PowerPoint, texto/CSV ou zip.'));
 }

@@ -14798,18 +14798,31 @@
   }
   $('#feiraNewBtn').onclick = () => openFeiraForm(null);
   $('#feiraFormCancel').onclick = () => { $('#feiraFormWrap').hidden = true; };
+  // 167ª rodada, pedido da Raquel ("estou tentando adicionar os arquivos
+  // da feira, mas eles n aparecem"): o campo só aceitava escolher 1
+  // arquivo por vez (precisava repetir a escolha pra cada um); agora
+  // aceita vários de uma vez (`multiple` no input, index.html) e envia
+  // um a um pro backend (que só processa um por requisição), atualizando
+  // a lista só no final. Qualquer um que falhar (ex.: tipo não aceito)
+  // mostra o próprio erro, mas não impede o restante de continuar.
   $('#feiraFileInput').onchange = async () => {
-    const file = $('#feiraFileInput').files[0];
-    if (!file || !editingFeiraId) return;
-    const fd = new FormData();
-    fd.append('file', file);
-    try {
-      await api(`/api/feiras/${editingFeiraId}/files`, { method: 'POST', body: fd });
-      $('#feiraFileInput').value = '';
-      const data = await api('/api/feiras/' + editingFeiraId);
-      renderFeiraArquivos(data.feira);
-      await loadFeiras();
-    } catch (e) { alert(e.message); }
+    const files = Array.from($('#feiraFileInput').files || []);
+    if (!files.length || !editingFeiraId) return;
+    const erros = [];
+    for (const file of files) {
+      const fd = new FormData();
+      fd.append('file', file);
+      try {
+        await api(`/api/feiras/${editingFeiraId}/files`, { method: 'POST', body: fd });
+      } catch (e) {
+        erros.push(`${file.name}: ${e.message}`);
+      }
+    }
+    $('#feiraFileInput').value = '';
+    const data = await api('/api/feiras/' + editingFeiraId);
+    renderFeiraArquivos(data.feira);
+    await loadFeiras();
+    if (erros.length) alert(erros.join('\n'));
   };
   $('#feiraLinkAddBtn').onclick = async () => {
     const url = $('#feiraLinkUrlInput').value.trim();

@@ -908,64 +908,15 @@
     'Bem-vindo, {nome}! Aqui a gente transforma "faz algo legal" em estratégia.',
     'Olá, {nome}, percebeu que faltou um "tchan" naquele post?'
   ];
-  // 159ª rodada, pedido da Raquel: "a frase que muda todo dia agora deve
-  // ser de frases engraçadas de fim de ano, p ser divertido e depois do
-  // ano novo, frases de feliz ano novo e boas vindas p equipe. Isso deve
-  // durar ate dia 11.01.2027. Depois disso as frases devem voltar ao que
-  // são hoje." -- dois pools temporários que substituem o HOME_GREETINGS
-  // normal por um tempo, trocados sozinhos por data (horário de São
-  // Paulo, ver todaySaoPauloStr()/homeGreetingsPool() abaixo): de agora
-  // até 31/12/2026 usa as de fim de ano; de 01/01/2027 até 11/01/2027 usa
-  // as de ano novo; fora desse intervalo -- inclusive depois de
-  // 11/01/2027, sem precisar mexer em nada de novo -- volta sozinho pro
-  // HOME_GREETINGS de sempre.
-  const HOME_GREETINGS_FIM_DE_ANO = [
-    'Olá, {nome}! Faltam poucos dias pro ano acabar e o cliente ainda quer "só mais um ajustinho".',
-    '{nome}, a ceia já tá praticamente pronta, mas o cronograma ainda não. Bora?',
-    'Feliz reta final de ano, {nome}! Que o relatório anual seja mais tranquilo que o Natal em família.',
-    '{nome}, 2026 tá acabando e a planilha de metas ainda não percebeu.',
-    'Psiu, {nome}... o ano ainda não acabou, mas o clima de férias já chegou.',
-    'Spoiler: em breve vai ter panetone na copa, {nome}. Aguenta firme até lá.',
-    '{nome}, oficialmente entramos naquela fase do ano em que toda reunião vira "deixa pra janeiro".',
-    'Bem-vindo, {nome}! Hoje o ritmo é: metade trabalho, metade contagem regressiva pro réveillon.',
-    '{nome}, cuidado com as metas de fim de ano -- elas mordem.',
-    'Dezembro chegou, {nome}: hora de fingir que o calendário de janeiro não existe (ainda).',
-    '{nome}, a ceia já tem data marcada, mas o briefing final ainda não. Urgência nos dois, por favor.',
-    'Reta final, {nome}! Só mais uns dias pro time trocar "bom dia" por "feliz Natal".'
-  ];
-  const HOME_GREETINGS_ANO_NOVO = [
-    'Feliz Ano Novo, {nome}! Que 2027 venha com mais aprovação de primeira e menos "última hora".',
-    '{nome}, bem-vindo(a) de volta! O time sentiu sua falta (e os KPIs também).',
-    'Novo ano, {nome}! Sua caixa de entrada te aguarda com todo carinho (e alguns pendentes).',
-    'Que 2027 traga muita criatividade, {nome} -- e clientes que aprovam sem 10 rodadas de ajuste.',
-    'Bem-vindo(a) de volta ao time, {nome}! As férias acabaram, a diversão (de marketing) continua.',
-    'Feliz 2027, {nome}! Bora começar o ano com o pé direito e o briefing completo.',
-    '{nome}, o time tá completo de novo! Feliz Ano Novo e bem-vindo(a) de volta.',
-    '2027 começou, {nome}! Hora de transformar meta de ano novo em campanha de verdade.',
-    'Bem-vindo(a) de volta, {nome}! Café fresquinho, time completo e ano novo pela frente.',
-    'Feliz Ano Novo, {nome}! Que esse ano tenha mais "aprovado" e menos "revisar".'
-  ];
-  function homeGreetingsPool() {
-    const hoje = todaySaoPauloStr();
-    if (hoje <= '2026-12-31') return HOME_GREETINGS_FIM_DE_ANO;
-    if (hoje <= '2027-01-11') return HOME_GREETINGS_ANO_NOVO;
-    return HOME_GREETINGS;
-  }
   function pickHomeGreeting(nome) {
-    const pool = homeGreetingsPool();
     let idx = sessionStorage.getItem('homeGreetingIdx');
     if (idx === null || isNaN(Number(idx))) {
-      idx = Math.floor(Math.random() * pool.length);
+      idx = Math.floor(Math.random() * HOME_GREETINGS.length);
       sessionStorage.setItem('homeGreetingIdx', String(idx));
     } else {
-      // % pool.length: se a sessão ficar aberta exatamente no instante em
-      // que o pool muda (virada de dia), o índice guardado pode não
-      // existir mais no pool novo (pools têm tamanhos diferentes) -- o
-      // módulo evita um `undefined` nesse caso raro, só troca qual frase
-      // cai, não quebra nada.
-      idx = Number(idx) % pool.length;
+      idx = Number(idx);
     }
-    return pool[idx].replace(/\{nome\}/g, nome);
+    return HOME_GREETINGS[idx].replace(/\{nome\}/g, nome);
   }
 
   // Cor da frase de boas-vindas (32ª rodada, pedido da Raquel: "deixe ela em
@@ -1151,7 +1102,6 @@
   }
   setupPublicLinkPanel({ prefix: 'budget', apiBase: '/api/budget', getKey: () => currentBudgetBrand, keyParamName: 'brand' });
   setupPublicLinkPanel({ prefix: 'feiras', apiBase: '/api/feiras', getKey: () => feirasBrandFilter, keyParamName: 'key' });
-  setupPublicLinkPanel({ prefix: 'eventos', apiBase: '/api/eventos', getKey: () => eventosBrandFilter, keyParamName: 'key' });
   setupPublicLinkPanel({ prefix: 'campanhaCooperada', apiBase: '/api/campanha-cooperada', getKey: () => campanhaCooperadaBrandFilter, keyParamName: 'key' });
   // 108ª rodada: Ausências não tem escopo por marca/pessoa (o calendário é
   // sempre de toda a equipe) -- `getKey` fixo só pra satisfazer a
@@ -1377,18 +1327,9 @@
     // marcado como ativo (senão pareceria que nada da barra está selecionado).
     // 76ª rodada: Feiras entrou como 3º item deste submenu (antes era um
     // botão solto) -- mesmo padrão de ativar o pai + reabrir o submenu.
-    if (id === 'navBudgetDebacco' || id === 'navBudgetGhelplus') {
+    if (id === 'navBudgetDebacco' || id === 'navBudgetGhelplus' || id === 'navFeiras') {
       $('#navBudgetParent').classList.add('active');
       $('#navBudgetSubmenu').hidden = false;
-    }
-    // Feiras e Eventos (rodada "Feiras e Eventos", pedido da Raquel: "crtie
-    // um menu chamado feiras e eventos dentro um sub menus: feiras eventos")
-    // -- Feiras saiu do submenu do Budget (onde entrou na 76ª rodada) e virou,
-    // junto com Eventos (módulo novo), um grupo próprio -- mesmo padrão do
-    // Budget/Produtos acima.
-    if (id === 'navFeiras' || id === 'navEventos') {
-      $('#navFeirasEventosParent').classList.add('active');
-      $('#navFeirasEventosSubmenu').hidden = false;
     }
     // Pagamentos (100ª rodada) -- mesmo padrão do Budget acima.
     if (id === 'navAssinaturas' || id === 'navPagamentosControle' || id === 'navTerceirizados') {
@@ -1570,51 +1511,11 @@
   // endpoint público daquele recurso específico (cada um serializa do seu
   // jeito). A tabela é montada na hora, já que cada recurso tem colunas
   // diferentes.
-  const SHARE_RESOURCE_API_PATH = { budget: 'budget', feiras: 'feiras', eventos: 'eventos', brindes: 'brindes', brindesSaidas: 'brindes/log', campanhaCooperada: 'campanha-cooperada', expositoresEstoque: 'expositores/estoque', expositoresTotalMensal: 'expositores/lancamentos-mensais/total-mensal', concorrencia: 'produtos/concorrencia', concorrenciaItem: 'produtos/concorrencia-item', ausencias: 'ausencias', trafegoPago: 'trafego-pago', acoesSazonais: 'acoes-sazonais', lancamentos: 'produtos/lancamentos', catalogRevisao: 'produtos/catalogo-revisao-sessoes' };
+  const SHARE_RESOURCE_API_PATH = { budget: 'budget', feiras: 'feiras', brindes: 'brindes', brindesSaidas: 'brindes/log', campanhaCooperada: 'campanha-cooperada', expositoresEstoque: 'expositores/estoque', expositoresTotalMensal: 'expositores/lancamentos-mensais/total-mensal', concorrencia: 'produtos/concorrencia', concorrenciaItem: 'produtos/concorrencia-item', ausencias: 'ausencias', trafegoPago: 'trafego-pago', acoesSazonais: 'acoes-sazonais', lancamentos: 'produtos/lancamentos', catalogRevisao: 'produtos/catalogo-revisao-sessoes' };
   function publicTableHtml(headers, rows) {
     return `<table class="data-table"><thead><tr>${headers.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${
       rows.map((r) => `<tr>${r.map((c) => `<td>${c === null || c === undefined ? '' : c}</td>`).join('')}</tr>`).join('')
     }</tbody></table>`;
-  }
-  // 160ª rodada, pedido da Raquel: "no link externo, tbm deve ter o
-  // total de custo dos brindes" -- mesmo cálculo (valor do item × qtd em
-  // estoque, somado por praça) já adicionado no Controle Geral de dentro
-  // da Papoi (ver renderBrindesCatalog), só que aqui é 1 tabela só (o
-  // link já é travado numa marca só, via link.scopeKey), então não
-  // precisa de lógica por aba/marca.
-  function brindesShareCustoTotais(items) {
-    let pr = 0, sp = 0, pe = 0;
-    (items || []).forEach((r) => {
-      const valor = Number(r.valor) || 0;
-      pr += valor * (Number(r.estoquePR) || 0);
-      sp += valor * (Number(r.estoqueSP) || 0);
-      pe += valor * (Number(r.estoquePE) || 0);
-    });
-    return { pr, sp, pe, geral: pr + sp + pe };
-  }
-  function brindesShareCustoTfoot(items, colspanAntes, colspanDepois) {
-    const t = brindesShareCustoTotais(items);
-    return `<tfoot><tr id="brindesShareTotaisRow" class="brindes-catalog-totals">
-      <td colspan="${colspanAntes}">Total de custo do estoque (valor × quantidade)</td>
-      <td class="num" id="brindesShareTotalPR">${fmtMoney(t.pr)}</td>
-      <td class="num" id="brindesShareTotalSP">${fmtMoney(t.sp)}</td>
-      <td class="num" id="brindesShareTotalPE">${fmtMoney(t.pe)}</td>
-      <td class="num" id="brindesShareTotalGeral">${fmtMoney(t.geral)}</td>
-      <td colspan="${colspanDepois}"></td>
-    </tr></tfoot>`;
-  }
-  // Estado em memória dos itens da tabela editável do link externo
-  // (edição) -- só pra recalcular o rodapé de custo depois de cada
-  // "Salvar" de uma linha, sem precisar recarregar a página inteira (ver
-  // wireBrindesShareEditableTable abaixo).
-  let brindesShareEditableItemsState = [];
-  function brindesShareRecomputeTotaisFooter() {
-    const t = brindesShareCustoTotais(brindesShareEditableItemsState);
-    const pr = $('#brindesShareTotalPR'), sp = $('#brindesShareTotalSP'), pe = $('#brindesShareTotalPE'), geral = $('#brindesShareTotalGeral');
-    if (pr) pr.textContent = fmtMoney(t.pr);
-    if (sp) sp.textContent = fmtMoney(t.sp);
-    if (pe) pe.textContent = fmtMoney(t.pe);
-    if (geral) geral.textContent = fmtMoney(t.geral);
   }
   // 68ª rodada: tabela editável do link externo de Brindes em modo
   // "edição" -- pede o nome de quem está editando (não tem login nesse
@@ -1623,7 +1524,6 @@
   // routes/brindes.js). Total (coluna calculada) atualiza sozinho depois
   // de salvar, sem precisar recarregar a página inteira.
   function renderBrindesShareEditableTable(items, shareToken) {
-    brindesShareEditableItemsState = items.map((r) => ({ id: r.id, valor: r.valor, estoquePR: r.estoquePR, estoqueSP: r.estoqueSP, estoquePE: r.estoquePE }));
     const rows = items.map((r) => `
       <tr data-brinde-share-row="${r.id}">
         <td>${r.code || ''}</td>
@@ -1643,7 +1543,7 @@
         <label>Seu nome <span class="muted" style="font-weight:400;">(obrigatório pra salvar qualquer alteração -- fica registrado quem atualizou)</span></label>
         <input type="text" id="sharePublicEditorName" placeholder="Como você quer aparecer no registro">
       </div>
-      <table class="data-table"><thead><tr><th>Código</th><th>Item</th><th>Múltiplo</th><th>Valor</th><th>Estoque PR</th><th>Estoque SP</th><th>Estoque PE</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody>${brindesShareCustoTfoot(items, 4, 2)}</table>
+      <table class="data-table"><thead><tr><th>Código</th><th>Item</th><th>Múltiplo</th><th>Valor</th><th>Estoque PR</th><th>Estoque SP</th><th>Estoque PE</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table>
     `;
   }
   function wireBrindesShareEditableTable(shareToken) {
@@ -1669,15 +1569,6 @@
           const body = await res.json();
           if (!res.ok) throw new Error(body.error || 'Não foi possível salvar.');
           row.querySelector('.share-brinde-total').textContent = body.item.estoqueTotal;
-          // 160ª rodada: recalcula o rodapé de custo total com o valor
-          // recém-salvo (não o que a pessoa digitou e ainda não confirmou).
-          const cacheItem = brindesShareEditableItemsState.find((it) => it.id === id);
-          if (cacheItem) {
-            cacheItem.estoquePR = body.item.estoquePR;
-            cacheItem.estoqueSP = body.item.estoqueSP;
-            cacheItem.estoquePE = body.item.estoquePE;
-            brindesShareRecomputeTotaisFooter();
-          }
           msgEl.textContent = 'Salvo!';
           setTimeout(() => { msgEl.textContent = ''; }, 4000);
         } catch (e) {
@@ -1823,30 +1714,14 @@
         const itemRows = (f.itens || []).map((it) => [it.nome, it.quantidade === null || it.quantidade === undefined ? '' : it.quantidade, it.fornecedor || '', fmtMoney(it.total)]);
         return `<h3 style="margin:22px 0 8px;">${f.nome} ${f.ano} — ${BRAND_LABEL[f.brand] || f.brand} (${f.fluxo})</h3>` + publicTableHtml(['Item', 'Qtd.', 'Fornecedor', 'Total'], itemRows);
       }).join('');
-    } else if (resource === 'eventos') {
-      // Mesma renderização de 'feiras' acima -- mesmo formato de dado.
-      const eventos = data.eventos || [];
-      empty = eventos.length === 0;
-      html = eventos.map((ev) => {
-        const itemRows = (ev.itens || []).map((it) => [it.nome, it.quantidade === null || it.quantidade === undefined ? '' : it.quantidade, it.fornecedor || '', fmtMoney(it.total)]);
-        return `<h3 style="margin:22px 0 8px;">${ev.nome} ${ev.ano} — ${BRAND_LABEL[ev.brand] || ev.brand} (${ev.fluxo})</h3>` + publicTableHtml(['Item', 'Qtd.', 'Fornecedor', 'Total'], itemRows);
-      }).join('');
     } else if (resource === 'brindes') {
       const items = data.items || [];
       empty = items.length === 0;
       if (data.mode === 'edicao') {
         html = renderBrindesShareEditableTable(items, shareToken);
       } else {
-        // 160ª rodada, pedido da Raquel: "no link externo, tbm deve ter o
-        // total de custo dos brindes" -- igual ao modo "edição" acima,
-        // mas aqui a tabela é só leitura (publicTableHtml não suporta
-        // rodapé), então monta a tabela na mão pra poder acrescentar o
-        // <tfoot> de totais.
-        const rows = items.map((r) => `<tr>
-          <td>${r.code || ''}</td><td>${escapeHtml(r.item || '')}</td><td>${r.multiplo || ''}</td><td>${fmtMoney(r.valor)}</td>
-          <td>${r.estoquePR}</td><td>${r.estoqueSP}</td><td>${r.estoquePE}</td><td>${r.estoqueTotal}</td><td>${r.status || ''}</td>
-        </tr>`).join('');
-        html = `<table class="data-table"><thead><tr><th>Código</th><th>Item</th><th>Múltiplo</th><th>Valor</th><th>Estoque PR</th><th>Estoque SP</th><th>Estoque PE</th><th>Total</th><th>Status</th></tr></thead><tbody>${rows}</tbody>${brindesShareCustoTfoot(items, 4, 1)}</table>`;
+        const rows = items.map((r) => [r.code || '', r.item, r.multiplo || '', fmtMoney(r.valor), r.estoquePR, r.estoqueSP, r.estoquePE, r.estoqueTotal, r.status || '']);
+        html = publicTableHtml(['Código', 'Item', 'Múltiplo', 'Valor', 'Estoque PR', 'Estoque SP', 'Estoque PE', 'Total', 'Status'], rows);
       }
     } else if (resource === 'brindesSaidas') {
       const items = data.items || [];
@@ -2499,12 +2374,6 @@
     sub.hidden = !sub.hidden;
     markNavParentActive('navBudgetParent');
   };
-  // Feiras e Eventos (rodada "Feiras e Eventos") -- mesmo padrão do Budget acima.
-  $('#navFeirasEventosParent').onclick = () => {
-    const sub = $('#navFeirasEventosSubmenu');
-    sub.hidden = !sub.hidden;
-    markNavParentActive('navFeirasEventosParent');
-  };
   // Pagamentos (100ª rodada) -- mesmo padrão do Budget acima.
   $('#navPagamentosParent').onclick = () => {
     const sub = $('#navPagamentosSubmenu');
@@ -2588,7 +2457,7 @@
     // views -- o onclick de verdade deles já foi montado antes (ver
     // applyTheme()/updateOsNotifBtn() acima), não pode ser sobrescrito
     // aqui com setActiveNav(), mesmo motivo do navPonto/navGestor/navPowerBI.
-    if (b.id === 'navBudgetParent' || b.id === 'navFeirasEventosParent' || b.id === 'navProdutosParent' || b.id === 'navBrindesParent' || b.id === 'navExpositoresParent' || b.id === 'navPonto' || b.id === 'navGestor' || b.id === 'navPowerBI' || b.id === 'navAppExternosParent' || b.id === 'navConfiguracoesParent' || b.id === 'navRelatoriosParent' || b.id === 'themeToggleBtn' || b.id === 'osNotifToggleBtn' || b.id === 'navInfluencersParent' || b.id === 'navPagamentosParent') return;
+    if (b.id === 'navBudgetParent' || b.id === 'navProdutosParent' || b.id === 'navBrindesParent' || b.id === 'navExpositoresParent' || b.id === 'navPonto' || b.id === 'navGestor' || b.id === 'navPowerBI' || b.id === 'navAppExternosParent' || b.id === 'navConfiguracoesParent' || b.id === 'navRelatoriosParent' || b.id === 'themeToggleBtn' || b.id === 'osNotifToggleBtn' || b.id === 'navInfluencersParent' || b.id === 'navPagamentosParent') return;
     b.onclick = () => {
       // Acompanhamento Equipe (77ª rodada): botão sempre visível, mas o
       // clique só funciona pra quem pode ver esse relatório -- ver
@@ -2629,13 +2498,11 @@
         if (b.dataset.view === 'fornecedores') loadFornecedores();
         if (b.dataset.view === 'agendamento') loadSocialPosts();
         if (b.dataset.view === 'cronograma') loadCronograma();
-        if (b.dataset.view === 'agenda') loadAgenda();
         if (b.dataset.view === 'influencers') loadInfluencers();
         if (b.dataset.view === 'influencer-analises') { $('#analiseFormWrap').hidden = true; loadInfluencerAnalises(); }
         if (b.dataset.view === 'influencer-propostas') { $('#propostaFormWrap').hidden = true; loadInfluencerPropostas(); }
         if (b.dataset.view === 'chat') { loadChatConversations(); loadChat(); }
         if (b.dataset.view === 'feiras') loadFeiras();
-        if (b.dataset.view === 'eventos') loadEventos();
         if (b.dataset.view === 'campanha-cooperada') loadCampanhasCooperadas();
         // 68ª rodada
         if (b.dataset.view === 'produtos-catalogo') loadProdutosCatalogo();
@@ -3004,18 +2871,6 @@
     } else {
       reisChampSeenKey = champKey;
     }
-    // 159ª rodada, pedido da Raquel: "coloque uma touquinha de natal em
-    // cada participante... as touquinhas devem sumir no dia 31.12 de
-    // 2026" -- touquinha aparece em todo mundo (não só no campeão),
-    // desde agora até 31/12/2026 inclusive; a partir de 01/01/2027 some
-    // sozinha, sem precisar mexer em nada (checagem por data, igual ao
-    // pool de frases em homeGreetingsPool()).
-    const mostrarToucaNatal = todaySaoPauloStr() <= '2026-12-31';
-    // Redesenhada (pedido da Raquel: "a touquinha ficou feia, deixe mais
-    // bonitinha, parecido com a touquinha" de referência que ela mandou)
-    // -- gorrinho vermelho caído pro lado com barra de pelinho branca na
-    // base e pompom branco na pontinha, em vez do triângulo fino de antes.
-    const TOUCA_NATAL_SVG = '<svg viewBox="0 0 36 32" width="34" height="30" xmlns="http://www.w3.org/2000/svg"><path d="M1 23 C-3 10 6 1 17 1 C27 2 34 7 32 14 C30 19 25 21 19 21 C12 22 5 23 1 23 Z" fill="#E8392F"/><rect x="-1" y="21" width="29" height="8" rx="4" fill="#FAFAFA"/><circle cx="31" cy="9" r="5.5" fill="#FAFAFA"/></svg>';
     wrap.innerHTML = rows.map((r, idx) => {
       const barH = Math.max(10, Math.round(BASE_BAR_H * (r.count / maxCount)));
       const isChamp = r.count > 0 && r.count === topCount;
@@ -3034,7 +2889,7 @@
       return `
         <div class="reis-bar-col" title="${r.fullName}: ${r.count} demanda${r.count === 1 ? '' : 's'} concluída${r.count === 1 ? '' : 's'} este mês">
           <div class="reis-bar-photo${r.photoUrl ? '' : ' reis-bar-photo-fallback'}${isChamp ? ' reis-bar-photo-champ' : ''}" style="${photoStyle}">
-            ${mostrarToucaNatal ? `<span class="reis-touca-natal">${TOUCA_NATAL_SVG}</span>` : (isChamp ? '<span class="reis-crown">👑</span>' : '')}
+            ${isChamp ? '<span class="reis-crown">👑</span>' : ''}
             ${r.photoUrl ? '' : initials}
           </div>
           <div class="reis-bar-value">${r.count}</div>
@@ -7137,19 +6992,8 @@
     $('#demCardTitle').value = demanda ? demanda.title : '';
     $('#demCardStatus').value = demanda ? demanda.status : 'a_fazer';
     $('#demCardDueDate').value = demanda ? (demanda.dueDate || '') : '';
-    // 166ª rodada, pedido da Raquel: "ainda n esta dando certo p a equipe
-    // atualizar as das de entrega das demandas" -- o backend já tinha
-    // liberado isso pra qualquer pessoa desde 11/12/2026 (commit
-    // f0a4547, ver routes/demandas.js), mas este campo aqui continuava
-    // desabilitado no FRONTEND pra quem não fosse admin/gerente/
-    // coordenador(a) -- ficou pra trás quando a trava do backend foi
-    // removida, então a equipe via o campo cinza e achava que a mudança
-    // não tinha "pego". Removido: o campo de data de entrega agora fica
-    // sempre liberado pra edição aqui, igual título/status/etc. no
-    // resto deste mesmo modal -- quem pode abrir o card já tem acesso
-    // pra editar esse campo, sem checagem de cargo nenhuma. Não mexe em
-    // `canChangeDueDate()` abaixo, que continua sendo usada só pro botão
-    // Excluir (158ª rodada) -- ver o comentário dela mais abaixo.
+    $('#demCardDueDate').disabled = !!demanda && !canChangeDueDate();
+    $('#demCardDueDate').title = (!!demanda && !canChangeDueDate()) ? 'Só admin, gerente ou coordenador(a) podem alterar a data de entrega.' : '';
     // Marca (37ª rodada, pedido da Raquel): opcional -- mostra o ícone da
     // marca no início do título do card. Demanda vinda de Agendamento/
     // Influencer já chega com isso preenchido sozinho; quem cria direto
@@ -7212,11 +7056,10 @@
     // 158ª rodada (3º pedido), pedido literal da Raquel: "A coordenadora,
     // pode (...) excluir demandas (...) de qualquer pessoa e em qualquer
     // card" -- gerente/coordenador(a)/admin também enxergam "Excluir",
-    // não só quem criou o card (reaproveita `canChangeDueDate()`, que
-    // desde a 166ª rodada só serve pra ISSO -- não mexe mais no campo de
-    // data de entrega, ver o comentário dela). A API (DELETE
-    // /api/demandas/:id) já recusa quem não tem essa permissão, então o
-    // botão nunca é a única trava.
+    // não só quem criou o card (mesma regra de acesso de `canChangeDueDate`,
+    // já usada pro campo de data de entrega acima -- ver comentário dela).
+    // A API (DELETE /api/demandas/:id) já recusa quem não tem essa
+    // permissão, então o botão nunca é a única trava.
     $('#demCardDelete').hidden = !demanda || !(isCardCreator || canChangeDueDate());
     $('#demCardLeave').hidden = !demanda || !isCardAssignee;
     // 105ª rodada, pedido da Raquel: mover o card entre Quadro Geral <->
@@ -8748,21 +8591,12 @@
   }
 
   // 112ª rodada, pedido da Raquel: "em demandas, só quem pode trocar a
-  // data de entrega é o admin, coordenador ou gerente." Criada pra
-  // desabilitar o campo de data de entrega do card E pro backend recusar
-  // a troca (PUT /api/demandas/:id).
-  //
-  // 166ª rodada (11-14/12/2026): essa regra mudou -- a Raquel pediu o
-  // oposto ("tbm preciso que qualquer um possa alterar a data de entrega
-  // de uma demanda", commit f0a4547) e o backend parou de chamar o
-  // equivalente desta função pra validar a troca de data. Só que esta
-  // função (do FRONTEND) continuou desabilitando o campo sozinha,
-  // achando que a regra ainda valia -- ninguém tinha reparado que ela é
-  // independente da de `routes/demandas.js`. Removida a chamada que
-  // desabilitava o campo de data (ver `openDemandaModal` acima); esta
-  // função continua existindo só porque também decide quem vê o botão
-  // "Excluir" (158ª rodada, mais abaixo) -- essa parte não mudou, então
-  // a função em si fica igual.
+  // data de entrega é o admin, coordenador ou gerente." Mesma regra de
+  // acesso de sempre. Só desabilita o CAMPO aqui, como conveniência -- a
+  // API (PUT /api/demandas/:id, ver canChangeDueDate em routes/
+  // demandas.js) já recusa com 403 quem não tem essa permissão, então
+  // nunca é a única trava. Não vale pra CRIAR um card novo (só pra
+  // trocar a data de um já existente).
   function canChangeDueDate() {
     return !!currentUser && (currentUser.isSuperAdmin || currentUser.cargo === 'gerente' || currentUser.cargo === 'coordenador');
   }
@@ -9919,21 +9753,6 @@
     body.innerHTML = '';
     const rows = brindesCatalog.filter((r) => r.brand === brand);
     const editable = canEditBrindes();
-    // Pedido da Raquel: "coloque o total de custo da lista de cada região,
-    // pegue o custo do brinde e multiplique pelas quantidades de cada um"
-    // -- custo de cada região = soma, em todos os itens do catálogo dessa
-    // marca, de valor (custo unitário) x estoque daquela região.
-    let totalCustoPR = 0, totalCustoSP = 0, totalCustoPE = 0;
-    rows.forEach((r) => {
-      const valor = Number(r.valor) || 0;
-      totalCustoPR += valor * (Number(r.estoquePR) || 0);
-      totalCustoSP += valor * (Number(r.estoqueSP) || 0);
-      totalCustoPE += valor * (Number(r.estoquePE) || 0);
-    });
-    $('#brindesCatalogTotalPR').textContent = fmtMoney(totalCustoPR);
-    $('#brindesCatalogTotalSP').textContent = fmtMoney(totalCustoSP);
-    $('#brindesCatalogTotalPE').textContent = fmtMoney(totalCustoPE);
-    $('#brindesCatalogTotalGeral').textContent = fmtMoney(totalCustoPR + totalCustoSP + totalCustoPE);
     rows.forEach((r) => {
       const tr = document.createElement('tr');
       tr.innerHTML = `
@@ -12627,13 +12446,6 @@
     // Coordenador(a)/Designer/admin pode agir (marcando como feita, nunca
     // excluindo -- ver requireCatalogRevisaoResolver no backend).
     let myAuthorTokens = new Map();
-    // IDs de marcação cuja caixinha de edição (botão "Editar") está aberta
-    // nesta tela agora -- enquanto tiver algum id aqui, o poll de 5 em 5s
-    // (pollOnce, abaixo) não pode chamar renderSidebarList(), senão
-    // substitui a caixinha de edição no meio da digitação e perde o que a
-    // pessoa já tinha escrito (mesmo cuidado que já existia pro form de
-    // nova marcação, via a checagem de `textoFormEl` no pollOnce).
-    let editingAnotacaoIds = new Set();
     let page = 1;
     let tool = 'desenho';
     let cor = CATALOG_REVISAO_CORES[0];
@@ -13091,85 +12903,6 @@
           };
           div.appendChild(delBtn);
         }
-        // Editar: mesma janela da exclusão acima (só pra quem escreveu,
-        // só nesta mesma sessão de tela aberta, nunca depois de marcada
-        // como feita) -- só faz sentido pra correção escrita (tipo
-        // 'texto'; desenho/risco não tem texto pra editar). 159ª rodada,
-        // pedido da Raquel: "deixe ter a opção de editar ele, após
-        // escrever. Desde que seja na mesma correção, se a pessoa fechar
-        // o link, n deve mais conseguir editar".
-        if (!a.resolvido && a.tipo === 'texto' && myAuthorTokens.has(a.id) && opts.editAnotacao) {
-          const textoPreviewEl = div.querySelector('.texto-preview');
-          const editBtn = document.createElement('button');
-          editBtn.className = 'btn-secondary';
-          editBtn.textContent = 'Editar';
-          editBtn.style.marginLeft = '6px';
-          editBtn.onclick = () => {
-            if (!textoPreviewEl || textoPreviewEl.dataset.editing === '1') return;
-            textoPreviewEl.dataset.editing = '1';
-            editingAnotacaoIds.add(a.id);
-            const textoOriginal = a.texto || '';
-            textoPreviewEl.innerHTML = '';
-            const textarea = document.createElement('textarea');
-            textarea.rows = 3;
-            textarea.style.display = 'block';
-            textarea.style.width = '200px';
-            textarea.style.fontSize = '12.5px';
-            textarea.style.fontFamily = 'inherit';
-            textarea.style.border = '1px solid var(--border)';
-            textarea.style.borderRadius = '4px';
-            textarea.style.padding = '4px';
-            textarea.value = textoOriginal;
-            const btnRow = document.createElement('div');
-            btnRow.style.display = 'flex';
-            btnRow.style.gap = '6px';
-            btnRow.style.marginTop = '4px';
-            const salvarBtn = document.createElement('button');
-            salvarBtn.type = 'button';
-            salvarBtn.className = 'btn-primary';
-            salvarBtn.textContent = 'Salvar';
-            salvarBtn.style.padding = '4px 8px';
-            salvarBtn.style.fontSize = '12px';
-            salvarBtn.style.width = 'auto';
-            salvarBtn.style.flex = '0 0 auto';
-            const cancelarBtn = document.createElement('button');
-            cancelarBtn.type = 'button';
-            cancelarBtn.className = 'btn-secondary';
-            cancelarBtn.textContent = 'Cancelar';
-            cancelarBtn.style.padding = '4px 8px';
-            cancelarBtn.style.fontSize = '12px';
-            cancelarBtn.style.width = 'auto';
-            cancelarBtn.style.flex = '0 0 auto';
-            cancelarBtn.onclick = () => {
-              editingAnotacaoIds.delete(a.id);
-              renderSidebarList();
-            };
-            salvarBtn.onclick = async () => {
-              const novoTexto = textarea.value.trim();
-              if (!novoTexto) return;
-              try {
-                const updated = await opts.editAnotacao(a.id, novoTexto, myAuthorTokens.get(a.id));
-                editingAnotacaoIds.delete(a.id);
-                anotacoes = anotacoes.map((x) => (x.id === updated.id ? updated : x));
-                redrawOverlay();
-                renderSidebarList();
-              } catch (e) {
-                // não tira de editingAnotacaoIds nem reconstrói a lista --
-                // a caixinha de edição continua aberta com o texto que a
-                // pessoa já digitou, pra ela poder tentar "Salvar" de novo
-                // (mesmo padrão de erro do resolver/excluir acima, só que
-                // aqui também precisa preservar o texto não salvo).
-                showError(e.message);
-              }
-            };
-            btnRow.appendChild(salvarBtn);
-            btnRow.appendChild(cancelarBtn);
-            textoPreviewEl.appendChild(textarea);
-            textoPreviewEl.appendChild(btnRow);
-            textarea.focus();
-          };
-          div.appendChild(editBtn);
-        }
         // "Joia"/reação + resposta -- só faz sentido pra correção escrita
         // (tipo 'texto'); pedido da Raquel pra quem revisa poder
         // concordar com a correção do colega (👍) ou dar sua própria
@@ -13279,12 +13012,7 @@
 
     // ---- polling "tempo real" ----
     async function pollOnce() {
-      // editingAnotacaoIds.size > 0: tem uma caixinha de "Editar" aberta
-      // na tela agora -- não pode reconstruir a lista lateral no meio da
-      // digitação, senão o poll (a cada 5s) apaga o que a pessoa já
-      // escreveu antes de clicar "Salvar" (mesmo cuidado que já existia
-      // pro form de nova marcação, com `textoFormEl`).
-      if (destroyed || drawingPoints || textoFormEl || editingAnotacaoIds.size > 0) return;
+      if (destroyed || drawingPoints || textoFormEl) return;
       try {
         const fresh = await opts.reload();
         const rotacaoAntes = paginaRotacao();
@@ -13336,7 +13064,6 @@
         autorLabel: currentUser ? currentUser.name : '',
         createAnotacao: (payload) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes`, { method: 'POST', body: JSON.stringify(payload) }),
         deleteAnotacao: (anotacaoId, authorToken) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes/${anotacaoId}`, { method: 'DELETE', body: JSON.stringify({ authorToken }) }),
-        editAnotacao: (anotacaoId, texto, authorToken) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes/${anotacaoId}`, { method: 'PUT', body: JSON.stringify({ texto, authorToken }) }).then((r) => r.anotacao),
         resolverAnotacao: (anotacaoId, resolvido) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes/${anotacaoId}/resolver`, { method: 'PUT', body: JSON.stringify({ resolvido }) }).then((r) => r.anotacao),
         reagirAnotacao: (anotacaoId) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes/${anotacaoId}/reagir`, { method: 'POST' }).then((r) => r.anotacao),
         responderAnotacao: (anotacaoId, texto) => api(`/api/produtos/catalogo-revisao-sessoes/${sessaoId}/anotacoes/${anotacaoId}/respostas`, { method: 'POST', body: JSON.stringify({ texto }) }).then((r) => r.anotacao),
@@ -13386,10 +13113,6 @@
           `/api/produtos/catalogo-revisao-sessoes/public/${encodeURIComponent(shareToken)}/anotacoes/${anotacaoId}`,
           { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ authorToken }) }
         ),
-        editAnotacao: (anotacaoId, texto, authorToken) => catalogRevisaoPublicFetch(
-          `/api/produtos/catalogo-revisao-sessoes/public/${encodeURIComponent(shareToken)}/anotacoes/${anotacaoId}`,
-          { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nome: catalogRevisaoPublicNome, setor: catalogRevisaoPublicSetor, texto, authorToken }) }
-        ).then((r) => r.anotacao),
         resolverAnotacao: null,
         reagirAnotacao: (anotacaoId) => catalogRevisaoPublicFetch(
           `/api/produtos/catalogo-revisao-sessoes/public/${encodeURIComponent(shareToken)}/anotacoes/${anotacaoId}/reagir`,
@@ -14620,47 +14343,18 @@
     list.innerHTML = rows.map((f) => {
       const total = (f.itens || []).reduce((s, it) => s + (it.total !== null && it.total !== undefined ? Number(it.total) : feiraItemTotal(it.valores)), 0);
       const open = feiraCardsOpen.has(f.id);
-      const feiraAnoPadrao = f.anoOrcamento || f.ano;
       const itensRows = (f.itens || []).slice().sort((a, b) => a.nome.localeCompare(b.nome)).map((it) => {
         const itTotal = it.total !== null && it.total !== undefined ? Number(it.total) : feiraItemTotal(it.valores);
-        // 165ª rodada: o ano de um item deixou de ser sempre único -- um
-        // mesmo item pode ter parcelas em anos diferentes (ver
-        // routes/feiras.js, `valoresAno`). Por isso aqui olhamos só os
-        // meses que TÊM valor lançado, e mostramos todos os anos
-        // realmente usados (ex.: "2026 / 2027"), não um ano só.
-        const anoPadraoItem = it.anoOrcamento || feiraAnoPadrao;
-        const anosUsados = new Set();
-        (it.valores || []).forEach((v, idx) => {
-          if (v === null || v === undefined || v === 0) return;
-          const anoDoMes = (it.valoresAno && it.valoresAno[idx]) || anoPadraoItem;
-          anosUsados.add(anoDoMes);
-        });
-        const anosArr = Array.from(anosUsados).sort((a, b) => a - b);
-        const itAnoLabel = anosArr.length ? anosArr.join(' / ') : anoPadraoItem;
-        let itAnoBadge = '';
-        if (anosArr.length > 1) {
-          itAnoBadge = ' <span class="feira-item-import-tag" title="Parcelas deste item em anos diferentes">múltiplos anos</span>';
-        } else if (anosArr.length === 1 && anosArr[0] !== feiraAnoPadrao) {
-          itAnoBadge = ' <span class="feira-item-import-tag" title="Ano diferente do padrão da feira (' + feiraAnoPadrao + ')">diferente</span>';
-        }
         return `
           <tr>
             <td>${escapeHtml(it.nome)}${it.origem === 'import' ? '<span class="feira-item-import-tag">importado</span>' : ''}</td>
             <td>${it.fornecedor ? escapeHtml(it.fornecedor) : '—'}</td>
             <td>${it.quantidade !== null && it.quantidade !== undefined ? it.quantidade : '—'}</td>
             <td>${fmtMoney(itTotal)}</td>
-            <td>${itAnoLabel}${itAnoBadge}</td>
             <td>${it.observacoes ? escapeHtml(it.observacoes) : '—'}</td>
             <td>${canEditFeiras() ? `<button class="btn-link" data-edit-feira-item="${f.id}|${it.id}">Editar</button> <button class="btn-link danger" data-del-feira-item="${f.id}|${it.id}">Excluir</button>` : ''}</td>
           </tr>`;
-      }).join('') || '<tr><td colspan="7" class="muted">Nenhum item lançado ainda.</td></tr>';
-      // 168ª rodada, pedido da Raquel: "quero que apareça no final da
-      // tabela, o nome e o arquivo p baixar" -- antes os arquivos
-      // anexados (routes/feiras.js, upload corrigido na 167ª rodada) só
-      // apareciam dentro do modo "Editar feira"; agora também aparecem
-      // aqui, no final da tabela de itens, direto no card da feira, sem
-      // precisar abrir a edição. Só leitura (baixar/abrir) -- pra
-      // adicionar ou excluir um arquivo continua sendo em "Editar feira".
+      }).join('') || '<tr><td colspan="6" class="muted">Nenhum item lançado ainda.</td></tr>';
       return `
         <div class="feira-card">
           <div class="feira-card-head">
@@ -14675,14 +14369,9 @@
           </div>
           ${open ? `
           <table class="feira-items-table">
-            <thead><tr><th>Item</th><th>Fornecedor</th><th>Qtd.</th><th>Total</th><th>Ano</th><th>Observações</th><th></th></tr></thead>
+            <thead><tr><th>Item</th><th>Fornecedor</th><th>Qtd.</th><th>Total</th><th>Observações</th><th></th></tr></thead>
             <tbody>${itensRows}</tbody>
-          </table>
-          ${(f.arquivos || []).length ? `
-          <div class="feira-arquivos-resumo">
-            <span class="muted">Arquivos: </span>
-            ${(f.arquivos || []).map((a) => `<a href="${a.url}" target="_blank" rel="noopener" download>${escapeHtml(a.name)}</a> <span class="muted">(${fmtBytes(a.size)})</span>`).join(' &nbsp;·&nbsp; ')}
-          </div>` : ''}` : ''}
+          </table>` : ''}
         </div>`;
     }).join('');
     $all('[data-toggle-feira]').forEach((b) => {
@@ -14723,141 +14412,31 @@
     });
   }
 
-  // Arquivos/links da feira (rodada "Feiras e Eventos", pedido da Raquel:
-  // "tem que ter a opção de cadastrar a feira ou evento, colocar tudo ali,
-  // arquivos, orçamentos, informações, valores, tudo") -- mesmo padrão já
-  // usado em renderLancamentoFiles/renderLancamentoLinks (produtos).
-  function renderFeiraArquivos(feira) {
-    const wrap = $('#feiraArquivos');
-    wrap.innerHTML = '';
-    (feira && feira.arquivos || []).forEach((f) => {
-      const row = document.createElement('div');
-      row.className = 'file-item';
-      row.innerHTML = `<a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a> <span class="muted">(${fmtBytes(f.size)})</span>`;
-      const delBtn = document.createElement('button');
-      delBtn.textContent = '✕';
-      delBtn.className = 'btn-link';
-      delBtn.onclick = async () => {
-        await api(`/api/feiras/${feira.id}/files/${f.id}`, { method: 'DELETE' });
-        const data = await api('/api/feiras/' + feira.id);
-        renderFeiraArquivos(data.feira);
-        renderFeiraLinks(data.feira);
-        await loadFeiras();
-      };
-      row.appendChild(delBtn);
-      wrap.appendChild(row);
-    });
-  }
-  function renderFeiraLinks(feira) {
-    const wrap = $('#feiraLinks');
-    wrap.innerHTML = '';
-    (feira && feira.links || []).forEach((l) => {
-      const row = document.createElement('div');
-      row.className = 'file-item';
-      row.innerHTML = `<a href="${l.url}" target="_blank" rel="noopener">${escapeHtml(l.label || l.url)}</a>`;
-      const delBtn = document.createElement('button');
-      delBtn.textContent = '✕';
-      delBtn.className = 'btn-link';
-      delBtn.onclick = async () => {
-        await api(`/api/feiras/${feira.id}/links/${l.id}`, { method: 'DELETE' });
-        const data = await api('/api/feiras/' + feira.id);
-        renderFeiraArquivos(data.feira);
-        renderFeiraLinks(data.feira);
-        await loadFeiras();
-      };
-      row.appendChild(delBtn);
-      wrap.appendChild(row);
-    });
-  }
-
   async function openFeiraForm(feira) {
     editingFeiraId = feira ? feira.id : null;
     $('#feiraFormTitle').textContent = feira ? 'Editar feira' : 'Nova feira';
     $('#feiraFormBrand').value = feira ? feira.brand : 'debacco';
     $('#feiraFormNome').value = feira ? feira.nome : '';
     $('#feiraFormAno').value = feira ? feira.ano : new Date().getFullYear();
-    $('#feiraFormDataInicio').value = feira ? (feira.dataInicio || '') : '';
-    $('#feiraFormDataFim').value = feira ? (feira.dataFim || '') : '';
-    $('#feiraFormInformacoes').value = feira ? (feira.informacoes || '') : '';
     await fillFeiraFluxoSelect($('#feiraFormBrand').value, feira ? feira.fluxo : null);
     $('#feiraFormBrand').onchange = () => fillFeiraFluxoSelect($('#feiraFormBrand').value, null);
     $('#feiraFormError').hidden = true;
-    // Upload de arquivo/link só depois de a feira já existir (precisa do id
-    // na URL) -- mesmo comportamento já usado em Lançamentos de Produtos.
-    $('#feiraFileInput').value = '';
-    $('#feiraFileInput').style.display = feira ? '' : 'none';
-    $('#feiraLinkUrlInput').value = '';
-    $('#feiraLinkLabelInput').value = '';
-    $('#feiraLinkUrlInput').style.display = feira ? '' : 'none';
-    $('#feiraLinkLabelInput').style.display = feira ? '' : 'none';
-    $('#feiraLinkAddBtn').style.display = feira ? '' : 'none';
-    $('#feiraArquivosLinksHint').hidden = !!feira;
-    renderFeiraArquivos(feira);
-    renderFeiraLinks(feira);
     $('#feiraFormWrap').hidden = false;
   }
   async function fillFeiraFluxoSelect(brand, selected) {
     const fluxos = await feirasFluxosFor(brand);
     const sel = $('#feiraFormFluxo');
-    // 159ª rodada, pedido da Raquel: "mas ele pede fluxo, quando n
-    // envolve pagamento, n precisa ter" -- opção em branco no topo, pra
-    // quem não quer vincular a feira a nenhum fluxo do Budget (ela
-    // simplesmente não lança nada lá; ver fluxoValido() no backend).
-    const opcoes = ['<option value="">Nenhum (não envolve pagamento)</option>']
-      .concat(fluxos.map((f) => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`));
-    sel.innerHTML = opcoes.join('');
-    sel.value = selected || '';
+    sel.innerHTML = fluxos.map((f) => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join('');
+    if (selected) sel.value = selected;
   }
   $('#feiraNewBtn').onclick = () => openFeiraForm(null);
   $('#feiraFormCancel').onclick = () => { $('#feiraFormWrap').hidden = true; };
-  // 167ª rodada, pedido da Raquel ("estou tentando adicionar os arquivos
-  // da feira, mas eles n aparecem"): o campo só aceitava escolher 1
-  // arquivo por vez (precisava repetir a escolha pra cada um); agora
-  // aceita vários de uma vez (`multiple` no input, index.html) e envia
-  // um a um pro backend (que só processa um por requisição), atualizando
-  // a lista só no final. Qualquer um que falhar (ex.: tipo não aceito)
-  // mostra o próprio erro, mas não impede o restante de continuar.
-  $('#feiraFileInput').onchange = async () => {
-    const files = Array.from($('#feiraFileInput').files || []);
-    if (!files.length || !editingFeiraId) return;
-    const erros = [];
-    for (const file of files) {
-      const fd = new FormData();
-      fd.append('file', file);
-      try {
-        await api(`/api/feiras/${editingFeiraId}/files`, { method: 'POST', body: fd });
-      } catch (e) {
-        erros.push(`${file.name}: ${e.message}`);
-      }
-    }
-    $('#feiraFileInput').value = '';
-    const data = await api('/api/feiras/' + editingFeiraId);
-    renderFeiraArquivos(data.feira);
-    await loadFeiras();
-    if (erros.length) alert(erros.join('\n'));
-  };
-  $('#feiraLinkAddBtn').onclick = async () => {
-    const url = $('#feiraLinkUrlInput').value.trim();
-    if (!url || !editingFeiraId) return;
-    const label = $('#feiraLinkLabelInput').value.trim();
-    try {
-      await api(`/api/feiras/${editingFeiraId}/links`, { method: 'POST', body: JSON.stringify({ url, label }) });
-      $('#feiraLinkUrlInput').value = '';
-      $('#feiraLinkLabelInput').value = '';
-      const data = await api('/api/feiras/' + editingFeiraId);
-      renderFeiraLinks(data.feira);
-      await loadFeiras();
-    } catch (e) { alert(e.message); }
-  };
   $('#feiraFormSave').onclick = async () => {
     const payload = {
       brand: $('#feiraFormBrand').value,
       nome: $('#feiraFormNome').value.trim(),
       ano: $('#feiraFormAno').value,
-      fluxo: $('#feiraFormFluxo').value,
-      informacoes: $('#feiraFormInformacoes').value.trim(),
-      dataInicio: $('#feiraFormDataInicio').value,
-      dataFim: $('#feiraFormDataFim').value
+      fluxo: $('#feiraFormFluxo').value
     };
     if (!payload.nome) {
       $('#feiraFormError').textContent = 'Informe o nome da feira.';
@@ -14870,45 +14449,23 @@
       return;
     }
     try {
-      let savedId = editingFeiraId;
       if (editingFeiraId) {
         await api('/api/feiras/' + editingFeiraId, { method: 'PUT', body: JSON.stringify(payload) });
       } else {
-        const created = await api('/api/feiras', { method: 'POST', body: JSON.stringify(payload) });
-        savedId = created.feira.id;
+        await api('/api/feiras', { method: 'POST', body: JSON.stringify(payload) });
       }
+      $('#feiraFormWrap').hidden = true;
       await loadFeiras();
-      // Se acabou de criar (não estava editando), reabre já em modo edição
-      // pra liberar o upload de arquivos/links -- mesmo padrão já usado em
-      // Lançamentos de Produtos.
-      if (!editingFeiraId && savedId) {
-        openFeiraForm(feirasItems.find((f) => f.id === savedId));
-      } else {
-        $('#feiraFormWrap').hidden = true;
-      }
     } catch (e) {
       $('#feiraFormError').textContent = e.message;
       $('#feiraFormError').hidden = false;
     }
   };
 
-  // 165ª rodada, pedido da Raquel: "preciso lançar 1 única vez e que as
-  // parcelas se adequem conforme o ano de pagamento" -- cada mês do grid
-  // ganhou um 2º campinho (bem discreto, abaixo do valor) pra marcar o
-  // ANO daquele mês especificamente, só quando precisar ser diferente do
-  // padrão do item/feira (placeholder já mostra qual ano vai valer se
-  // deixar em branco). Serve pro caso de um item só ter parcelas em anos
-  // diferentes (ex.: Dezembro ainda em 2026, Janeiro/Fevereiro já em
-  // 2027) -- ver sanitizeItem/createBudgetEntriesForItem em
-  // routes/feiras.js.
-  function renderFeiraItemMonths(valores, valoresAno, anoPadraoItem) {
+  function renderFeiraItemMonths(valores) {
     const wrap = $('#feiraItemFormMonths');
     wrap.innerHTML = MESES_CURTO.map((m, idx) => `
-      <div>
-        <label>${m}</label>
-        <input type="number" step="0.01" data-month-input="${idx}" value="${valores && valores[idx] !== null && valores[idx] !== undefined ? valores[idx] : ''}">
-        <input type="number" step="1" class="feira-item-month-ano" data-month-ano-input="${idx}" value="${valoresAno && valoresAno[idx] !== null && valoresAno[idx] !== undefined ? valoresAno[idx] : ''}" placeholder="${anoPadraoItem || ''}" title="Ano deste mês, se for diferente do padrão (${anoPadraoItem || 'da feira'})">
-      </div>
+      <div><label>${m}</label><input type="number" step="0.01" data-month-input="${idx}" value="${valores && valores[idx] !== null && valores[idx] !== undefined ? valores[idx] : ''}"></div>
     `).join('');
     $all('[data-month-input]').forEach((inp) => { inp.oninput = updateFeiraItemFormTotal; });
     updateFeiraItemFormTotal();
@@ -14917,12 +14474,6 @@
     return MESES_CURTO.map((m, idx) => {
       const v = $(`[data-month-input="${idx}"]`).value;
       return v === '' ? null : Number(v);
-    });
-  }
-  function readFeiraItemMonthsAno() {
-    return MESES_CURTO.map((m, idx) => {
-      const v = $(`[data-month-ano-input="${idx}"]`).value;
-      return v === '' ? null : parseInt(v, 10);
     });
   }
   function updateFeiraItemFormTotal() {
@@ -14940,21 +14491,7 @@
     $('#feiraItemFormFornecedor').value = item ? (item.fornecedor || '') : '';
     $('#feiraItemFormQuantidade').value = item && item.quantidade !== null && item.quantidade !== undefined ? item.quantidade : '';
     $('#feiraItemFormObservacoes').value = item ? (item.observacoes || '') : '';
-    // 164ª rodada: campo opcional de "ano orçamentário" por item, pedido por Raquel
-    // ("preciso poder lançar em mais de um ano quando for necessário") — deixa em
-    // branco para herdar o ano padrão da feira (feira.anoOrcamento || feira.ano).
-    $('#feiraItemFormAnoOrcamento').value = item && item.anoOrcamento ? item.anoOrcamento : '';
-    const feiraDoItem = feirasItems.find((f) => f.id === feiraId);
-    const anoPadraoFeira = feiraDoItem ? (feiraDoItem.anoOrcamento || feiraDoItem.ano) : null;
-    // 165ª rodada: esse é o ano "padrão" pra quem não marcar nada no mês
-    // específico (ver renderFeiraItemMonths/anoPadraoItem abaixo) -- o
-    // próprio campo do item só muda o padrão; cada mês ainda pode
-    // divergir dele individualmente.
-    const anoPadraoItem = (item && item.anoOrcamento) || anoPadraoFeira;
-    $('#feiraItemFormAnoOrcamentoHint').textContent = anoPadraoFeira
-      ? `Em branco, usa o ano padrão desta feira: ${anoPadraoFeira}. Precisa de um mês num ano diferente (ex.: parcela que só cai no ano seguinte)? Marque o ano só naquele mês, no campinho pequeno abaixo do valor.`
-      : '';
-    renderFeiraItemMonths(item ? item.valores : null, item ? item.valoresAno : null, anoPadraoItem);
+    renderFeiraItemMonths(item ? item.valores : null);
     $('#feiraItemFormError').hidden = true;
     $('#feiraItemFormWrap').hidden = false;
   }
@@ -14971,9 +14508,7 @@
       fornecedor: $('#feiraItemFormFornecedor').value.trim(),
       quantidade: $('#feiraItemFormQuantidade').value || null,
       observacoes: $('#feiraItemFormObservacoes').value.trim(),
-      anoOrcamento: $('#feiraItemFormAnoOrcamento').value || null,
-      valores: readFeiraItemMonths(),
-      valoresAno: readFeiraItemMonthsAno()
+      valores: readFeiraItemMonths()
     };
     try {
       if (editingFeiraItemId) {
@@ -14994,738 +14529,6 @@
       feirasBrandFilter = b.dataset.feirasBrand;
       $all('.tab-btn[data-feiras-brand]').forEach((x) => x.classList.toggle('active', x === b));
       renderFeiras();
-    };
-  });
-
-  // ---------- Eventos (rodada "Feiras e Eventos") ----------
-  // Clone estrutural de Feiras acima (ver aquele bloco pros comentários
-  // originais) -- mesma permissão do Budget (`budgetAccess`, carregado em
-  // loadHome()): um evento só existe dentro de um fluxo do orçamento,
-  // então quem edita o Budget edita Eventos também. Sem sincronia com
-  // Ações Sazonais (ver routes/eventos.js pro motivo).
-  let eventosItems = [];
-  let eventosBrandFilter = 'todos';
-  let eventosFluxosCache = {};
-  let editingEventoId = null;
-  let editingEventoItemEventoId = null;
-  let editingEventoItemId = null;
-  const eventoCardsOpen = new Set();
-
-  function canEditEventos() {
-    return budgetAccess === 'editor' || budgetAccess === 'admin';
-  }
-
-  async function loadEventos() {
-    try {
-      const data = await api('/api/eventos');
-      eventosItems = data.eventos || [];
-      renderEventos();
-    } catch (e) { alert(e.message); }
-  }
-
-  async function eventosFluxosFor(brand) {
-    if (eventosFluxosCache[brand]) return eventosFluxosCache[brand];
-    try {
-      const data = await api('/api/eventos/meta?brand=' + brand);
-      eventosFluxosCache[brand] = data.fluxos || [];
-    } catch (e) {
-      alert(e.message || 'Não foi possível carregar os fluxos do evento.');
-      return [];
-    }
-    return eventosFluxosCache[brand];
-  }
-
-  function eventoItemTotal(valores) {
-    return (valores || []).reduce((s, v) => s + (Number(v) || 0), 0);
-  }
-
-  function renderEventos() {
-    $('#eventoNewBtn').hidden = !canEditEventos();
-    const rows = eventosItems
-      .filter((f) => eventosBrandFilter === 'todos' || f.brand === eventosBrandFilter)
-      .slice()
-      .sort((a, b) => (b.ano - a.ano) || a.nome.localeCompare(b.nome));
-    const list = $('#eventosList');
-    $('#eventosEmpty').hidden = rows.length > 0;
-    list.innerHTML = rows.map((f) => {
-      const total = (f.itens || []).reduce((s, it) => s + (it.total !== null && it.total !== undefined ? Number(it.total) : eventoItemTotal(it.valores)), 0);
-      const open = eventoCardsOpen.has(f.id);
-      const itensRows = (f.itens || []).slice().sort((a, b) => a.nome.localeCompare(b.nome)).map((it) => {
-        const itTotal = it.total !== null && it.total !== undefined ? Number(it.total) : eventoItemTotal(it.valores);
-        return `
-          <tr>
-            <td>${escapeHtml(it.nome)}${it.origem === 'import' ? '<span class="feira-item-import-tag">importado</span>' : ''}</td>
-            <td>${it.fornecedor ? escapeHtml(it.fornecedor) : '—'}</td>
-            <td>${it.quantidade !== null && it.quantidade !== undefined ? it.quantidade : '—'}</td>
-            <td>${fmtMoney(itTotal)}</td>
-            <td>${it.observacoes ? escapeHtml(it.observacoes) : '—'}</td>
-            <td>${canEditEventos() ? `<button class="btn-link" data-edit-evento-item="${f.id}|${it.id}">Editar</button> <button class="btn-link danger" data-del-evento-item="${f.id}|${it.id}">Excluir</button>` : ''}</td>
-          </tr>`;
-      }).join('') || '<tr><td colspan="6" class="muted">Nenhum item lançado ainda.</td></tr>';
-      return `
-        <div class="feira-card">
-          <div class="feira-card-head">
-            <div>
-              <h3><button class="btn-link" data-toggle-evento="${f.id}">${open ? '▾' : '▸'} ${escapeHtml(f.nome)} ${f.ano}</button></h3>
-              <div class="feira-card-meta">${BRAND_LABEL[f.brand] || f.brand} · ${escapeHtml(f.fluxo)} · atualizado por ${escapeHtml(f.updatedBy || '—')}</div>
-            </div>
-            <div>
-              <span class="feira-card-total">${fmtMoney(total)}</span>
-              ${canEditEventos() ? `<span> <button class="btn-link" data-edit-evento="${f.id}">Editar evento</button> <button class="btn-link" data-add-evento-item="${f.id}">+ Item</button> <button class="btn-link danger" data-del-evento="${f.id}">Excluir evento</button></span>` : ''}
-            </div>
-          </div>
-          ${open ? `
-          <table class="feira-items-table">
-            <thead><tr><th>Item</th><th>Fornecedor</th><th>Qtd.</th><th>Total</th><th>Observações</th><th></th></tr></thead>
-            <tbody>${itensRows}</tbody>
-          </table>` : ''}
-        </div>`;
-    }).join('');
-    $all('[data-toggle-evento]').forEach((b) => {
-      b.onclick = () => {
-        const id = b.dataset.toggleEvento;
-        if (eventoCardsOpen.has(id)) eventoCardsOpen.delete(id); else eventoCardsOpen.add(id);
-        renderEventos();
-      };
-    });
-    $all('[data-edit-evento]').forEach((b) => {
-      b.onclick = () => openEventoForm(eventosItems.find((f) => f.id === b.dataset.editEvento));
-    });
-    $all('[data-del-evento]').forEach((b) => {
-      b.onclick = async () => {
-        if (!confirm('Excluir este evento? Os lançamentos que ele criou no Budget também serão removidos.')) return;
-        await api('/api/eventos/' + b.dataset.delEvento, { method: 'DELETE' });
-        await loadEventos();
-      };
-    });
-    $all('[data-add-evento-item]').forEach((b) => {
-      b.onclick = () => openEventoItemForm(b.dataset.addEventoItem, null);
-    });
-    $all('[data-edit-evento-item]').forEach((b) => {
-      b.onclick = () => {
-        const [eventoId, itemId] = b.dataset.editEventoItem.split('|');
-        const evento = eventosItems.find((f) => f.id === eventoId);
-        const item = evento && (evento.itens || []).find((it) => it.id === itemId);
-        openEventoItemForm(eventoId, item);
-      };
-    });
-    $all('[data-del-evento-item]').forEach((b) => {
-      b.onclick = async () => {
-        const [eventoId, itemId] = b.dataset.delEventoItem.split('|');
-        if (!confirm('Excluir este item? O lançamento correspondente no Budget também será removido (se houver).')) return;
-        await api(`/api/eventos/${eventoId}/itens/${itemId}`, { method: 'DELETE' });
-        await loadEventos();
-      };
-    });
-  }
-
-  // Arquivos/links do evento -- mesmo padrão já usado em Feiras acima (e,
-  // na origem, em renderLancamentoFiles/renderLancamentoLinks, produtos).
-  function renderEventoArquivos(evento) {
-    const wrap = $('#eventoArquivos');
-    wrap.innerHTML = '';
-    (evento && evento.arquivos || []).forEach((f) => {
-      const row = document.createElement('div');
-      row.className = 'file-item';
-      row.innerHTML = `<a href="${f.url}" target="_blank" rel="noopener">${escapeHtml(f.name)}</a> <span class="muted">(${fmtBytes(f.size)})</span>`;
-      const delBtn = document.createElement('button');
-      delBtn.textContent = '✕';
-      delBtn.className = 'btn-link';
-      delBtn.onclick = async () => {
-        await api(`/api/eventos/${evento.id}/files/${f.id}`, { method: 'DELETE' });
-        const data = await api('/api/eventos/' + evento.id);
-        renderEventoArquivos(data.evento);
-        renderEventoLinks(data.evento);
-        await loadEventos();
-      };
-      row.appendChild(delBtn);
-      wrap.appendChild(row);
-    });
-  }
-  function renderEventoLinks(evento) {
-    const wrap = $('#eventoLinks');
-    wrap.innerHTML = '';
-    (evento && evento.links || []).forEach((l) => {
-      const row = document.createElement('div');
-      row.className = 'file-item';
-      row.innerHTML = `<a href="${l.url}" target="_blank" rel="noopener">${escapeHtml(l.label || l.url)}</a>`;
-      const delBtn = document.createElement('button');
-      delBtn.textContent = '✕';
-      delBtn.className = 'btn-link';
-      delBtn.onclick = async () => {
-        await api(`/api/eventos/${evento.id}/links/${l.id}`, { method: 'DELETE' });
-        const data = await api('/api/eventos/' + evento.id);
-        renderEventoArquivos(data.evento);
-        renderEventoLinks(data.evento);
-        await loadEventos();
-      };
-      row.appendChild(delBtn);
-      wrap.appendChild(row);
-    });
-  }
-
-  async function openEventoForm(evento) {
-    editingEventoId = evento ? evento.id : null;
-    $('#eventoFormTitle').textContent = evento ? 'Editar evento' : 'Novo evento';
-    $('#eventoFormBrand').value = evento ? evento.brand : 'debacco';
-    $('#eventoFormNome').value = evento ? evento.nome : '';
-    $('#eventoFormAno').value = evento ? evento.ano : new Date().getFullYear();
-    $('#eventoFormDataInicio').value = evento ? (evento.dataInicio || '') : '';
-    $('#eventoFormDataFim').value = evento ? (evento.dataFim || '') : '';
-    $('#eventoFormInformacoes').value = evento ? (evento.informacoes || '') : '';
-    await fillEventoFluxoSelect($('#eventoFormBrand').value, evento ? evento.fluxo : null);
-    $('#eventoFormBrand').onchange = () => fillEventoFluxoSelect($('#eventoFormBrand').value, null);
-    $('#eventoFormError').hidden = true;
-    // Upload de arquivo/link só depois de o evento já existir (precisa do id
-    // na URL) -- mesmo comportamento já usado em Lançamentos de Produtos.
-    $('#eventoFileInput').value = '';
-    $('#eventoFileInput').style.display = evento ? '' : 'none';
-    $('#eventoLinkUrlInput').value = '';
-    $('#eventoLinkLabelInput').value = '';
-    $('#eventoLinkUrlInput').style.display = evento ? '' : 'none';
-    $('#eventoLinkLabelInput').style.display = evento ? '' : 'none';
-    $('#eventoLinkAddBtn').style.display = evento ? '' : 'none';
-    $('#eventoArquivosLinksHint').hidden = !!evento;
-    renderEventoArquivos(evento);
-    renderEventoLinks(evento);
-    $('#eventoFormWrap').hidden = false;
-  }
-  async function fillEventoFluxoSelect(brand, selected) {
-    const fluxos = await eventosFluxosFor(brand);
-    const sel = $('#eventoFormFluxo');
-    sel.innerHTML = fluxos.map((f) => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join('');
-    if (selected) sel.value = selected;
-  }
-  $('#eventoNewBtn').onclick = () => openEventoForm(null);
-  $('#eventoFormCancel').onclick = () => { $('#eventoFormWrap').hidden = true; };
-  $('#eventoFileInput').onchange = async () => {
-    const file = $('#eventoFileInput').files[0];
-    if (!file || !editingEventoId) return;
-    const fd = new FormData();
-    fd.append('file', file);
-    try {
-      await api(`/api/eventos/${editingEventoId}/files`, { method: 'POST', body: fd });
-      $('#eventoFileInput').value = '';
-      const data = await api('/api/eventos/' + editingEventoId);
-      renderEventoArquivos(data.evento);
-      await loadEventos();
-    } catch (e) { alert(e.message); }
-  };
-  $('#eventoLinkAddBtn').onclick = async () => {
-    const url = $('#eventoLinkUrlInput').value.trim();
-    if (!url || !editingEventoId) return;
-    const label = $('#eventoLinkLabelInput').value.trim();
-    try {
-      await api(`/api/eventos/${editingEventoId}/links`, { method: 'POST', body: JSON.stringify({ url, label }) });
-      $('#eventoLinkUrlInput').value = '';
-      $('#eventoLinkLabelInput').value = '';
-      const data = await api('/api/eventos/' + editingEventoId);
-      renderEventoLinks(data.evento);
-      await loadEventos();
-    } catch (e) { alert(e.message); }
-  };
-  $('#eventoFormSave').onclick = async () => {
-    const payload = {
-      brand: $('#eventoFormBrand').value,
-      nome: $('#eventoFormNome').value.trim(),
-      ano: $('#eventoFormAno').value,
-      fluxo: $('#eventoFormFluxo').value,
-      informacoes: $('#eventoFormInformacoes').value.trim(),
-      dataInicio: $('#eventoFormDataInicio').value,
-      dataFim: $('#eventoFormDataFim').value
-    };
-    if (!payload.nome) {
-      $('#eventoFormError').textContent = 'Informe o nome do evento.';
-      $('#eventoFormError').hidden = false;
-      return;
-    }
-    if (!payload.ano) {
-      $('#eventoFormError').textContent = 'Informe o ano do evento.';
-      $('#eventoFormError').hidden = false;
-      return;
-    }
-    try {
-      let savedId = editingEventoId;
-      if (editingEventoId) {
-        await api('/api/eventos/' + editingEventoId, { method: 'PUT', body: JSON.stringify(payload) });
-      } else {
-        const created = await api('/api/eventos', { method: 'POST', body: JSON.stringify(payload) });
-        savedId = created.evento.id;
-      }
-      await loadEventos();
-      // Se acabou de criar (não estava editando), reabre já em modo edição
-      // pra liberar o upload de arquivos/links -- mesmo padrão já usado em
-      // Lançamentos de Produtos.
-      if (!editingEventoId && savedId) {
-        openEventoForm(eventosItems.find((f) => f.id === savedId));
-      } else {
-        $('#eventoFormWrap').hidden = true;
-      }
-    } catch (e) {
-      $('#eventoFormError').textContent = e.message;
-      $('#eventoFormError').hidden = false;
-    }
-  };
-
-  // ---------- Agenda (160ª rodada, pedido da Raquel: "criar menu agenda,
-  // ele deve ser um calendário mensal, mostrando os eventos, captações,
-  // feiras e imersões. Cada um deve ter uma cor e deve ser possível
-  // filtrar para ver apenas uma dessas coisas") ----------
-  // Mesmo padrão de calendário já usado em Cronograma/Ausências (grid
-  // domingo-sábado, mês atual destacado, chip clicável por item do dia).
-  // Os itens vêm todos prontos de GET /api/agenda (ver routes/agenda.js),
-  // que já agrega Feiras/Eventos/Captações/Ações Sazonais (imersões) --
-  // o filtro de mês é só no FRONT (mesmo padrão do Cronograma com
-  // socialPosts), e os checkboxes de tipo também.
-  let agendaCalMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-  let agendaItens = [];
-  let editingCaptacaoId = null;
-  // Rodada atual, pedido da Raquel: pessoas marcadas como envolvidas numa
-  // captação -- mesmo padrão de chip-picker já usado em Agendamento de
-  // redes sociais (ver renderInvolvedChips/socialInvolvedIds).
-  let agendaCaptacaoEnvolvidosIds = new Set();
-  // Rodada atual: estado do formulário de Immersiones/Treinamentos aberto
-  // direto pela Agenda ("vice versa" -- pedido da Raquel: "ao cadastrar
-  // uma imersão na aba relatorio de ações sazonais, ela deve aparecer na
-  // aba agenda e vice versa"). Os dois tipos usam o MESMO formulário
-  // simplificado aqui, que lê/grava direto em /api/acoes-sazonais/actions
-  // (mesma coleção, nunca duplica cadastro).
-  let editingAgendaAcaoId = null;
-  let agendaAcaoFluxos = [];
-  let agendaAcaoResponsaveisIds = new Set();
-
-  const AGENDA_TIPO_LABEL = { evento: 'Evento', feira: 'Feira', captacao: 'Captação', imersao: 'Immersiones', treinamento: 'Treinamento' };
-  const AGENDA_TIPO_HINT = {
-    evento: 'Esse evento é editado no módulo Eventos (menu Feiras e Eventos).',
-    feira: 'Essa feira é editada no módulo Feiras (menu Feiras e Eventos).',
-    captacao: ''
-  };
-  // Immersiones é exclusiva De Bacco (confirmado com a Raquel); Treinamento
-  // vale pras duas marcas -- mesma regra já aplicada em Ações Sazonais
-  // (ver asSelectableTypeLabelsForBrand).
-  const AGENDA_ACAO_TIPOS_POR_BRAND = {
-    debacco: { imersoes: 'Immersiones', treinamentos: 'Treinamento' },
-    ghelplus: { treinamentos: 'Treinamento' }
-  };
-
-  async function loadAgenda() {
-    try {
-      const data = await api('/api/agenda');
-      agendaItens = data.itens || [];
-    } catch (e) {
-      agendaItens = [];
-    }
-    renderAgendaCalendar();
-  }
-
-  function agendaFiltrosAtivos() {
-    return {
-      evento: $('#agendaFiltroEvento').checked,
-      feira: $('#agendaFiltroFeira').checked,
-      captacao: $('#agendaFiltroCaptacao').checked,
-      imersao: $('#agendaFiltroImersao').checked,
-      treinamento: $('#agendaFiltroTreinamento').checked
-    };
-  }
-
-  function renderAgendaCalendar() {
-    const year = agendaCalMonth.getFullYear();
-    const month = agendaCalMonth.getMonth();
-    $('#agendaMonthLabel').textContent = `${MONTHS_FULL[month]} ${year}`;
-
-    const filtros = agendaFiltrosAtivos();
-    const itensVisiveis = agendaItens.filter((i) => filtros[i.tipo]);
-
-    const grid = $('#agendaCalGrid');
-    grid.innerHTML = '';
-    WEEKDAYS_SHORT.forEach((w) => {
-      const el = document.createElement('div');
-      el.className = 'cal-weekday';
-      el.textContent = w;
-      grid.appendChild(el);
-    });
-
-    const firstWeekday = new Date(year, month, 1).getDay();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const daysInPrevMonth = new Date(year, month, 0).getDate();
-    const totalCells = Math.ceil((firstWeekday + daysInMonth) / 7) * 7;
-    const todayS = todayStr();
-
-    for (let i = 0; i < totalCells; i++) {
-      const dayOffset = i - firstWeekday + 1;
-      let cellYear = year, cellMonth = month, cellDay = dayOffset, otherMonth = false;
-      if (dayOffset < 1) {
-        cellMonth = month - 1; cellDay = daysInPrevMonth + dayOffset; otherMonth = true;
-        if (cellMonth < 0) { cellMonth = 11; cellYear -= 1; }
-      } else if (dayOffset > daysInMonth) {
-        cellMonth = month + 1; cellDay = dayOffset - daysInMonth; otherMonth = true;
-        if (cellMonth > 11) { cellMonth = 0; cellYear += 1; }
-      }
-      const cellDateStr = `${cellYear}-${String(cellMonth + 1).padStart(2, '0')}-${String(cellDay).padStart(2, '0')}`;
-
-      const cell = document.createElement('div');
-      cell.className = 'cal-day' + (otherMonth ? ' other-month' : '') + (cellDateStr === todayS ? ' today' : '');
-      const num = document.createElement('div');
-      num.className = 'cal-day-num';
-      num.textContent = cellDay;
-      cell.appendChild(num);
-
-      const dayItens = itensVisiveis.filter((it) => it.dataInicio <= cellDateStr && cellDateStr <= it.dataFim);
-      dayItens.forEach((it) => {
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = `agenda-chip agenda-chip-${it.tipo}`;
-        const brandTxt = it.brand ? ` · ${BRAND_LABEL[it.brand] || it.brand}` : '';
-        chip.innerHTML = `<b>${escapeHtml(AGENDA_TIPO_LABEL[it.tipo] || it.tipo)}</b>${escapeHtml(it.titulo)}${escapeHtml(brandTxt)}`;
-        chip.onclick = () => openAgendaItem(it);
-        cell.appendChild(chip);
-      });
-
-      grid.appendChild(cell);
-    }
-  }
-
-  function openAgendaItem(it) {
-    if (it.tipo === 'captacao') {
-      openAgendaCaptacaoForm(it);
-    } else if (it.tipo === 'imersao' || it.tipo === 'treinamento') {
-      // Rodada atual: deixou de ser só um aviso somente-leitura -- agora
-      // abre direto um formulário de edição (ver openAgendaAcaoForm),
-      // satisfazendo o pedido "vice versa... deve ser tudo sincronizado".
-      openAgendaAcaoForm(it);
-    } else {
-      $('#agendaDetalhesTitulo').textContent = `${AGENDA_TIPO_LABEL[it.tipo]}: ${it.titulo}`;
-      const periodo = it.dataInicio === it.dataFim ? fmtDate(it.dataInicio) : `${fmtDate(it.dataInicio)} a ${fmtDate(it.dataFim)}`;
-      $('#agendaDetalhesInfo').textContent = `${periodo}${it.brand ? ' · ' + (BRAND_LABEL[it.brand] || it.brand) : ''}`;
-      $('#agendaDetalhesHint').textContent = AGENDA_TIPO_HINT[it.tipo] || '';
-      $('#agendaDetalhesWrap').hidden = false;
-    }
-  }
-  $('#agendaDetalhesFechar').onclick = () => { $('#agendaDetalhesWrap').hidden = true; };
-
-  $('#agendaPrevMonth').onclick = () => {
-    agendaCalMonth = new Date(agendaCalMonth.getFullYear(), agendaCalMonth.getMonth() - 1, 1);
-    renderAgendaCalendar();
-  };
-  $('#agendaNextMonth').onclick = () => {
-    agendaCalMonth = new Date(agendaCalMonth.getFullYear(), agendaCalMonth.getMonth() + 1, 1);
-    renderAgendaCalendar();
-  };
-  ['agendaFiltroEvento', 'agendaFiltroFeira', 'agendaFiltroCaptacao', 'agendaFiltroImersao', 'agendaFiltroTreinamento'].forEach((id) => {
-    $('#' + id).onchange = renderAgendaCalendar;
-  });
-
-  // Chip-picker de envolvidos da captação -- mesmo padrão visual/comportamental
-  // de renderInvolvedChips (Agendamento de redes sociais), sem estrela de
-  // responsável (Raquel não pediu essa distinção aqui; cada demanda
-  // auto-gerada já nasce com a própria pessoa como responsável, ver
-  // routes/captacoes.js).
-  function renderAgendaCaptacaoEnvolvidosChips() {
-    const wrap = $('#agendaCaptacaoFormEnvolvidosList');
-    wrap.innerHTML = '';
-    if (teamMembers.length === 0) {
-      wrap.innerHTML = '<span class="chip-empty">Nenhum usuário cadastrado ainda.</span>';
-      return;
-    }
-    teamMembers.forEach((u) => {
-      const chip = document.createElement('label');
-      chip.className = 'chip-toggle' + (agendaCaptacaoEnvolvidosIds.has(u.id) ? ' active' : '');
-      chip.innerHTML = `<input type="checkbox" ${agendaCaptacaoEnvolvidosIds.has(u.id) ? 'checked' : ''}> ${escapeHtml(u.name)}`;
-      chip.querySelector('input').onchange = (ev) => {
-        if (ev.target.checked) agendaCaptacaoEnvolvidosIds.add(u.id);
-        else agendaCaptacaoEnvolvidosIds.delete(u.id);
-      };
-      wrap.appendChild(chip);
-    });
-  }
-
-  function openAgendaCaptacaoForm(it) {
-    // `it` aqui é o item já serializado por GET /api/agenda (tem
-    // sourceId, não `id` de captação puro) -- tanto faz vir dali (clique
-    // num chip) quanto de null (botão "+ Nova Captação", disponível na
-    // própria Agenda e, rodada atual, também na aba Demandas -- pedido da
-    // Raquel: "podendo ser criada esse agendamento de captação tanto pela
-    // aba demanda, quanto pela aba agenda").
-    editingCaptacaoId = it ? it.sourceId : null;
-    $('#agendaCaptacaoFormTitle').textContent = it ? 'Editar captação' : 'Nova captação';
-    $('#agendaCaptacaoFormTitulo').value = it ? it.titulo : '';
-    $('#agendaCaptacaoFormBrand').value = it ? (it.brand || '') : '';
-    $('#agendaCaptacaoFormDataInicio').value = it ? it.dataInicio : '';
-    $('#agendaCaptacaoFormDataFim').value = it ? it.dataFim : '';
-    $('#agendaCaptacaoFormLocal').value = it ? (it.local || '') : '';
-    $('#agendaCaptacaoFormObs').value = it ? (it.observacoes || '') : '';
-    agendaCaptacaoEnvolvidosIds = new Set(it && Array.isArray(it.envolvidos) ? it.envolvidos : []);
-    renderAgendaCaptacaoEnvolvidosChips();
-    $('#agendaCaptacaoFormError').hidden = true;
-    $('#agendaCaptacaoFormDelete').hidden = !it;
-    $('#agendaDetalhesWrap').hidden = true;
-    $('#captacaoModal').hidden = false;
-  }
-  $('#agendaNovaCaptacaoBtn').onclick = () => openAgendaCaptacaoForm(null);
-  $('#demandasNovaCaptacaoBtn').onclick = () => openAgendaCaptacaoForm(null);
-  $('#agendaCaptacaoFormCancel').onclick = () => { $('#captacaoModal').hidden = true; };
-  $('#captacaoModalCloseBtn').onclick = () => { $('#captacaoModal').hidden = true; };
-  $('#agendaCaptacaoFormSave').onclick = async () => {
-    const payload = {
-      titulo: $('#agendaCaptacaoFormTitulo').value.trim(),
-      brand: $('#agendaCaptacaoFormBrand').value,
-      dataInicio: $('#agendaCaptacaoFormDataInicio').value,
-      dataFim: $('#agendaCaptacaoFormDataFim').value,
-      local: $('#agendaCaptacaoFormLocal').value.trim(),
-      observacoes: $('#agendaCaptacaoFormObs').value.trim(),
-      envolvidos: Array.from(agendaCaptacaoEnvolvidosIds)
-    };
-    if (!payload.titulo) {
-      $('#agendaCaptacaoFormError').textContent = 'Informe o título da captação.';
-      $('#agendaCaptacaoFormError').hidden = false;
-      return;
-    }
-    // Rodada atual, pedido explícito da Raquel: "precisa apontar na hora
-    // do cadastro quem esta envolvido e a marca" -- marca virou obrigatória.
-    if (!payload.brand) {
-      $('#agendaCaptacaoFormError').textContent = 'Escolha a marca da captação.';
-      $('#agendaCaptacaoFormError').hidden = false;
-      return;
-    }
-    if (!payload.dataInicio) {
-      $('#agendaCaptacaoFormError').textContent = 'Informe a data da captação.';
-      $('#agendaCaptacaoFormError').hidden = false;
-      return;
-    }
-    if (payload.envolvidos.length === 0) {
-      $('#agendaCaptacaoFormError').textContent = 'Marque quem está envolvido nesta captação.';
-      $('#agendaCaptacaoFormError').hidden = false;
-      return;
-    }
-    try {
-      if (editingCaptacaoId) {
-        await api('/api/captacoes/' + editingCaptacaoId, { method: 'PUT', body: JSON.stringify(payload) });
-      } else {
-        await api('/api/captacoes', { method: 'POST', body: JSON.stringify(payload) });
-      }
-      $('#captacaoModal').hidden = true;
-      await loadAgenda();
-    } catch (e) {
-      $('#agendaCaptacaoFormError').textContent = e.message;
-      $('#agendaCaptacaoFormError').hidden = false;
-    }
-  };
-  $('#agendaCaptacaoFormDelete').onclick = async () => {
-    if (!editingCaptacaoId) return;
-    if (!confirm('Excluir esta captação?')) return;
-    try {
-      await api('/api/captacoes/' + editingCaptacaoId, { method: 'DELETE' });
-      $('#captacaoModal').hidden = true;
-      await loadAgenda();
-    } catch (e) {
-      $('#agendaCaptacaoFormError').textContent = e.message;
-      $('#agendaCaptacaoFormError').hidden = false;
-    }
-  };
-
-  // ---------- Immersiones / Treinamentos direto pela Agenda (rodada
-  // atual, pedido da Raquel: "ao cadastrar uma imersão na aba relatorio
-  // de ações sazonais, ela deve aparecer na aba agenda e vice versa") --
-  // formulário simplificado (só os campos essenciais de agendamento) que
-  // lê/grava direto em /api/acoes-sazonais/actions -- mesma coleção que
-  // Ações Sazonais usa, nunca duplica cadastro (mesma filosofia de
-  // sempre desta tela, ver comentário no topo de routes/agenda.js).
-  // Editar por aqui NÃO mexe no restante dos campos do relatório
-  // completo (fluxo/relatório/valores) -- quem precisar disso continua
-  // indo em Ações Sazonais; a Agenda só cobre o essencial de agendamento.
-  function agendaAcaoTipoOptionsHTML(brand, current) {
-    const opts = AGENDA_ACAO_TIPOS_POR_BRAND[brand] || {};
-    return Object.entries(opts).map(([k, label]) => `<option value="${k}" ${k === current ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('');
-  }
-
-  async function agendaAcaoCarregarFluxos(brand) {
-    try {
-      const r = await api('/api/acoes-sazonais/actions/fluxos?brand=' + encodeURIComponent(brand));
-      agendaAcaoFluxos = r.fluxos || [];
-    } catch (e) { agendaAcaoFluxos = []; }
-    const current = $('#agendaAcaoFormFluxo').dataset.current || '';
-    $('#agendaAcaoFormFluxo').innerHTML = '<option value="">Selecione...</option>'
-      + agendaAcaoFluxos.map((f) => `<option value="${escapeHtml(f)}" ${f === current ? 'selected' : ''}>${escapeHtml(f)}</option>`).join('');
-  }
-
-  function renderAgendaAcaoResponsaveisChips() {
-    const wrap = $('#agendaAcaoFormResponsaveisList');
-    wrap.innerHTML = '';
-    if (teamMembers.length === 0) {
-      wrap.innerHTML = '<span class="chip-empty">Nenhum usuário cadastrado ainda.</span>';
-      return;
-    }
-    teamMembers.forEach((u) => {
-      const chip = document.createElement('label');
-      chip.className = 'chip-toggle' + (agendaAcaoResponsaveisIds.has(u.id) ? ' active' : '');
-      chip.innerHTML = `<input type="checkbox" ${agendaAcaoResponsaveisIds.has(u.id) ? 'checked' : ''}> ${escapeHtml(u.name)}`;
-      chip.querySelector('input').onchange = (ev) => {
-        if (ev.target.checked) agendaAcaoResponsaveisIds.add(u.id);
-        else agendaAcaoResponsaveisIds.delete(u.id);
-      };
-      wrap.appendChild(chip);
-    });
-  }
-
-  async function openAgendaAcaoForm(it) {
-    // `it` vem de GET /api/agenda (tipo 'imersao'/'treinamento') quando é
-    // edição, ou null + tipoPadrao quando é criação pelo botão "+ Nova
-    // Immersiones/Treinamento".
-    editingAgendaAcaoId = it ? it.sourceId : null;
-    const tipo = it ? (it.tipo === 'imersao' ? 'imersoes' : 'treinamentos') : 'treinamentos';
-    // Nota: a Agenda vive numa IIFE separada da de Ações Sazonais (não
-    // compartilha o filtro de marca de lá, `asBrand`) -- ao criar nova,
-    // começa em De Bacco (marca mais comum pra Immersiones) e a pessoa
-    // troca no próprio formulário se for Treinamento de GhelPlus.
-    const brand = it ? it.brand : 'debacco';
-    $('#agendaAcaoFormTitle').textContent = it ? `Editar ${AGENDA_TIPO_LABEL[it.tipo]}` : 'Novo agendamento (Immersiones/Treinamento)';
-    $('#agendaAcaoFormBrand').value = brand;
-    $('#agendaAcaoFormTipo').innerHTML = agendaAcaoTipoOptionsHTML(brand, tipo);
-    $('#agendaAcaoFormTitulo').value = it ? it.titulo : '';
-    $('#agendaAcaoFormDataInicio').value = it ? it.dataInicio : '';
-    $('#agendaAcaoFormDataFim').value = it ? it.dataFim : '';
-    $('#agendaAcaoFormFluxo').dataset.current = it ? (it.fluxo || '') : '';
-    agendaAcaoResponsaveisIds = new Set(it && Array.isArray(it.responsaveis) ? it.responsaveis : []);
-    renderAgendaAcaoResponsaveisChips();
-    await agendaAcaoCarregarFluxos($('#agendaAcaoFormBrand').value);
-    $('#agendaAcaoFormError').hidden = true;
-    $('#agendaAcaoFormDelete').hidden = !it;
-    $('#agendaDetalhesWrap').hidden = true;
-    $('#agendaAcaoModal').hidden = false;
-  }
-  $('#agendaNovaAcaoBtn').onclick = () => openAgendaAcaoForm(null);
-  $('#agendaAcaoFormCancel').onclick = () => { $('#agendaAcaoModal').hidden = true; };
-  $('#agendaAcaoModalCloseBtn').onclick = () => { $('#agendaAcaoModal').hidden = true; };
-  $('#agendaAcaoFormBrand').onchange = async (e) => {
-    const brand = e.target.value;
-    const keepTipo = $('#agendaAcaoFormTipo').value;
-    $('#agendaAcaoFormTipo').innerHTML = agendaAcaoTipoOptionsHTML(brand, keepTipo);
-    // Fluxo é por marca -- trocar de marca descarta o fluxo escolhido
-    // antes (lista de opções é diferente).
-    delete $('#agendaAcaoFormFluxo').dataset.current;
-    await agendaAcaoCarregarFluxos(brand);
-  };
-  $('#agendaAcaoFormSave').onclick = async () => {
-    const titulo = $('#agendaAcaoFormTitulo').value.trim();
-    if (!titulo) {
-      $('#agendaAcaoFormError').textContent = 'Informe o título.';
-      $('#agendaAcaoFormError').hidden = false;
-      return;
-    }
-    const fluxo = $('#agendaAcaoFormFluxo').value;
-    if (!fluxo) {
-      $('#agendaAcaoFormError').textContent = 'Escolha o fluxo do orçamento.';
-      $('#agendaAcaoFormError').hidden = false;
-      return;
-    }
-    const dataInicio = $('#agendaAcaoFormDataInicio').value;
-    if (!dataInicio) {
-      $('#agendaAcaoFormError').textContent = 'Informe a data de início.';
-      $('#agendaAcaoFormError').hidden = false;
-      return;
-    }
-    const payload = {
-      brand: $('#agendaAcaoFormBrand').value,
-      type: $('#agendaAcaoFormTipo').value,
-      title: titulo,
-      fluxo,
-      dataInicio,
-      dataFim: $('#agendaAcaoFormDataFim').value || dataInicio,
-      responsaveis: Array.from(agendaAcaoResponsaveisIds)
-    };
-    try {
-      if (editingAgendaAcaoId) {
-        await api('/api/acoes-sazonais/actions/' + editingAgendaAcaoId, { method: 'PUT', body: JSON.stringify(payload) });
-      } else {
-        await api('/api/acoes-sazonais/actions', { method: 'POST', body: JSON.stringify(payload) });
-      }
-      $('#agendaAcaoModal').hidden = true;
-      await loadAgenda();
-    } catch (e) {
-      $('#agendaAcaoFormError').textContent = e.message;
-      $('#agendaAcaoFormError').hidden = false;
-    }
-  };
-  $('#agendaAcaoFormDelete').onclick = async () => {
-    if (!editingAgendaAcaoId) return;
-    if (!confirm('Excluir esta ação? Essa operação não pode ser desfeita.')) return;
-    try {
-      await api('/api/acoes-sazonais/actions/' + editingAgendaAcaoId, { method: 'DELETE' });
-      $('#agendaAcaoModal').hidden = true;
-      await loadAgenda();
-    } catch (e) {
-      $('#agendaAcaoFormError').textContent = e.message;
-      $('#agendaAcaoFormError').hidden = false;
-    }
-  };
-
-  function renderEventoItemMonths(valores) {
-    const wrap = $('#eventoItemFormMonths');
-    wrap.innerHTML = MESES_CURTO.map((m, idx) => `
-      <div><label>${m}</label><input type="number" step="0.01" data-month-input="${idx}" value="${valores && valores[idx] !== null && valores[idx] !== undefined ? valores[idx] : ''}"></div>
-    `).join('');
-    $all('[data-month-input]').forEach((inp) => { inp.oninput = updateEventoItemFormTotal; });
-    updateEventoItemFormTotal();
-  }
-  function readEventoItemMonths() {
-    return MESES_CURTO.map((m, idx) => {
-      const v = $(`[data-month-input="${idx}"]`).value;
-      return v === '' ? null : Number(v);
-    });
-  }
-  function updateEventoItemFormTotal() {
-    const total = eventoItemTotal(readEventoItemMonths());
-    $('#eventoItemFormTotal').textContent = fmtMoney(total);
-  }
-
-  function openEventoItemForm(eventoId, item) {
-    editingEventoItemEventoId = eventoId;
-    editingEventoItemId = item ? item.id : null;
-    $('#eventoItemFormTitle').textContent = item ? 'Editar item' : 'Novo item';
-    $('#eventoItemFormEventoId').value = eventoId;
-    $('#eventoItemFormItemId').value = item ? item.id : '';
-    $('#eventoItemFormNome').value = item ? item.nome : '';
-    $('#eventoItemFormFornecedor').value = item ? (item.fornecedor || '') : '';
-    $('#eventoItemFormQuantidade').value = item && item.quantidade !== null && item.quantidade !== undefined ? item.quantidade : '';
-    $('#eventoItemFormObservacoes').value = item ? (item.observacoes || '') : '';
-    renderEventoItemMonths(item ? item.valores : null);
-    $('#eventoItemFormError').hidden = true;
-    $('#eventoItemFormWrap').hidden = false;
-  }
-  $('#eventoItemFormCancel').onclick = () => { $('#eventoItemFormWrap').hidden = true; };
-  $('#eventoItemFormSave').onclick = async () => {
-    const nome = $('#eventoItemFormNome').value.trim();
-    if (!nome) {
-      $('#eventoItemFormError').textContent = 'Informe o nome do item.';
-      $('#eventoItemFormError').hidden = false;
-      return;
-    }
-    const payload = {
-      nome,
-      fornecedor: $('#eventoItemFormFornecedor').value.trim(),
-      quantidade: $('#eventoItemFormQuantidade').value || null,
-      observacoes: $('#eventoItemFormObservacoes').value.trim(),
-      valores: readEventoItemMonths()
-    };
-    try {
-      if (editingEventoItemId) {
-        await api(`/api/eventos/${editingEventoItemEventoId}/itens/${editingEventoItemId}`, { method: 'PUT', body: JSON.stringify(payload) });
-      } else {
-        await api(`/api/eventos/${editingEventoItemEventoId}/itens`, { method: 'POST', body: JSON.stringify(payload) });
-      }
-      $('#eventoItemFormWrap').hidden = true;
-      eventoCardsOpen.add(editingEventoItemEventoId);
-      await loadEventos();
-    } catch (e) {
-      $('#eventoItemFormError').textContent = e.message;
-      $('#eventoItemFormError').hidden = false;
-    }
-  };
-  $all('.tab-btn[data-eventos-brand]').forEach((b) => {
-    b.onclick = () => {
-      eventosBrandFilter = b.dataset.eventosBrand;
-      $all('.tab-btn[data-eventos-brand]').forEach((x) => x.classList.toggle('active', x === b));
-      renderEventos();
     };
   });
 
@@ -20489,14 +19292,10 @@ Total atual: ${totalAtualTexto}. Automático (calculado pelos registros de saíd
   // aggCategoryBreakdown/actionEstados/actionMacroRegioes do app original,
   // ver claude/PLANO-MIGRACAO-ACOES-SAZONAIS-124.md) ----
   const AS_MONTH_LABELS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
-  // Rodada atual, pedido da Raquel: "ter que apontar quem fará e gerar a
-  // demanda" -- só pra Immersiones/Treinamentos (espelha
-  // AS_AGENDA_DEMAND_TYPES em routes/acoesSazonais.js).
-  const AS_AGENDA_DEMAND_TYPES = ['imersoes', 'treinamentos'];
   const AS_TYPE_LABELS = {
     nova_acao: 'Nova Ação', novo_evento: 'Evento', nova_feira: 'Feira',
     acao_influencer: 'Ação com Influencer', rodada_negocios: 'Rodada de Negócios',
-    imersoes: 'Immersiones', treinamentos: 'Treinamentos', mostra: 'Mostra',
+    imersoes: 'Immersione', treinamentos: 'Treinamentos', mostra: 'Mostra',
     campanha_vendas: 'Campanha de Vendas', campanha_institucional: 'Campanha Institucional',
     relacionamento: 'Relacionamento', patrocinio: 'Patrocínios',
     material_pdv: 'Material de PDV', campanha_cooperada: 'Campanha Cooperada'
@@ -21457,9 +20256,6 @@ Total atual: ${totalAtualTexto}. Automático (calculado pelos registros de saíd
     if (!regioes.length) regioes = [{ cidade: '', estado: '' }];
     let monthlyEntries = (a.monthlyEntries || []).map((e) => ({ ...e, vendasProdutos: asNormalizeProdutos(e.vendasProdutos) }));
     let reportProdutos = asNormalizeProdutos(r.vendasProdutos);
-    // Rodada atual: quem fará a Immersiones/Treinamento -- ver
-    // asFieldResponsaveis acima e updateConditionalFields abaixo.
-    let asResponsaveisIds = new Set(Array.isArray(a.responsaveis) ? a.responsaveis : []);
 
     let fluxos = [];
     try {
@@ -21530,15 +20326,6 @@ Total atual: ${totalAtualTexto}. Automático (calculado pelos registros de saíd
           </div>
           <div class="field"><label>Cliente</label><input type="text" id="asFCliente" value="${escapeHtml(a.cliente)}" /></div>
           <div class="field full"><label>Colaboradores à frente da organização</label><input type="text" id="asFColaboradores" value="${escapeHtml(Array.isArray(a.colaboradores) ? a.colaboradores.join(', ') : (a.colaboradores || ''))}" placeholder="Separe os nomes por vírgula" /></div>
-          <!-- Rodada atual, pedido da Raquel: "ter que apontar quem fará"
-               -- só pra Immersiones/Treinamentos (ver updateConditionalFields
-               abaixo). Diferente de Colaboradores (texto livre acima),
-               aqui são pessoas de verdade da equipe -- cada uma marcada
-               ganha uma Demanda automática (ver routes/acoesSazonais.js). -->
-          <div class="field full" id="asFieldResponsaveis">
-            <label>Quem fará (gera 1 demanda automática por pessoa) *</label>
-            <div id="asResponsaveisList" class="chip-picker"></div>
-          </div>
           <div class="field full"><label>Documentos da ação (link)</label><input type="text" id="asFDocumentoLink" value="${escapeHtml(a.documentoLink)}" placeholder="Cole aqui o link (Google Drive etc.)" /></div>
         </div>
 
@@ -21840,12 +20627,6 @@ Total atual: ${totalAtualTexto}. Automático (calculado pelos registros de saíd
       const fieldInfluencer = document.getElementById('asFieldInfluencer');
       if (fieldInfluencer) fieldInfluencer.style.display = isInfluencer ? '' : 'none';
 
-      // Rodada atual, pedido da Raquel: "quem fará" só existe pra
-      // Immersiones/Treinamentos (AS_AGENDA_DEMAND_TYPES espelha
-      // routes/acoesSazonais.js).
-      const fieldResponsaveis = document.getElementById('asFieldResponsaveis');
-      if (fieldResponsaveis) fieldResponsaveis.style.display = AS_AGENDA_DEMAND_TYPES.includes(type) ? '' : 'none';
-
       const showParticipantes = asShouldShowParticipantes(type, modalidade);
       document.getElementById('asFieldParticipantes').style.display = showParticipantes ? '' : 'none';
       document.getElementById('asFieldParticipantesLink').style.display = AS_PARTICIPANTS_LIST_TYPES.includes(type) ? '' : 'none';
@@ -21887,38 +20668,12 @@ Total atual: ${totalAtualTexto}. Automático (calculado pelos registros de saíd
       renderMonthlyEntries();
     }
 
-    // Chip-picker de "quem fará" -- mesmo padrão visual/comportamental já
-    // usado em renderInvolvedChips (Agendamento de redes sociais) e em
-    // renderAgendaCaptacaoEnvolvidosChips, sem estrela de responsável
-    // (cada demanda auto-gerada já nasce com a própria pessoa como
-    // responsável, ver routes/acoesSazonais.js).
-    function renderAsResponsaveisChips(){
-      const wrap = document.getElementById('asResponsaveisList');
-      if (!wrap) return;
-      wrap.innerHTML = '';
-      if (teamMembers.length === 0) {
-        wrap.innerHTML = '<span class="chip-empty">Nenhum usuário cadastrado ainda.</span>';
-        return;
-      }
-      teamMembers.forEach((u) => {
-        const chip = document.createElement('label');
-        chip.className = 'chip-toggle' + (asResponsaveisIds.has(u.id) ? ' active' : '');
-        chip.innerHTML = `<input type="checkbox" ${asResponsaveisIds.has(u.id) ? 'checked' : ''}> ${escapeHtml(u.name)}`;
-        chip.querySelector('input').onchange = (ev) => {
-          if (ev.target.checked) asResponsaveisIds.add(u.id);
-          else asResponsaveisIds.delete(u.id);
-        };
-        wrap.appendChild(chip);
-      });
-    }
-
     const metaSelectEl = document.getElementById('asFMetaTipo');
     if (metaSelectEl) metaSelectEl.dataset.currentValue = a.metaTipo || '';
     renderServicos();
     renderRegioes();
     renderMonthlyEntries();
     renderReportProdutos();
-    renderAsResponsaveisChips();
     updateConditionalFields();
 
     document.getElementById('asFType').addEventListener('change', updateConditionalFields);
@@ -22136,12 +20891,6 @@ Total atual: ${totalAtualTexto}. Automático (calculado pelos registros de saíd
       const type = document.getElementById('asFType').value;
       const fluxoVal = document.getElementById('asFFluxo') ? document.getElementById('asFFluxo').value : '';
       if (type !== 'nova_feira' && !fluxoVal) { asToast('Escolha o fluxo do orçamento para esta ação.', true); return; }
-      // Rodada atual, pedido da Raquel: "ter que apontar quem fará" --
-      // sem isso não tem pra quem gerar a demanda automática.
-      if (AS_AGENDA_DEMAND_TYPES.includes(type) && asResponsaveisIds.size === 0) {
-        asToast('Marque quem fará essa Immersiones/Treinamento -- é quem recebe a demanda automática.', true);
-        return;
-      }
       const infSelectVal = document.getElementById('asFInfluencer') ? document.getElementById('asFInfluencer').value : '';
       const payload = {
         brand, type, fluxo: fluxoVal, title,
@@ -22151,7 +20900,6 @@ Total atual: ${totalAtualTexto}. Automático (calculado pelos registros de saíd
         setor: document.getElementById('asFSetor').value,
         cliente: document.getElementById('asFCliente').value,
         colaboradores: document.getElementById('asFColaboradores').value,
-        responsaveis: Array.from(asResponsaveisIds),
         documentoLink: document.getElementById('asFDocumentoLink').value,
         planejado: document.getElementById('asFPlanejado').value !== 'false',
         servicos: servicos,

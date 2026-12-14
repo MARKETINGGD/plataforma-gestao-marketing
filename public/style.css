@@ -96,6 +96,15 @@
 :root[data-theme="dark"] .row-unplanned{
   background:rgba(245,166,35,.16);
 }
+:root[data-theme="dark"] .summary-card-green{
+  background:rgba(70,196,120,.14);border-color:rgba(70,196,120,.4);
+}
+:root[data-theme="dark"] .summary-card-yellow{
+  background:rgba(245,166,35,.16);border-color:rgba(245,166,35,.45);
+}
+:root[data-theme="dark"] .summary-card-red{
+  background:rgba(229,103,92,.16);border-color:rgba(229,103,92,.45);
+}
 /* Dias já passados do Cronograma (36ª rodada) -- eram um verde pastel
    sólido cobrindo o mês inteiro; no escuro virava um bloco de luz cru
    por cima de quase todo o calendário. */
@@ -771,6 +780,23 @@ button{font-weight:700;}
 .budget-pivot-row-delete:hover{background:var(--bg);}
 .budget-pivot-cell-flash{animation:budgetPivotFlash .4s ease;}
 @keyframes budgetPivotFlash{0%{background:var(--primary);color:#fff;}100%{background:transparent;}}
+
+/* 170ª rodada, pedido da Raquel: marcar pagamento como concluído direto na
+   célula do Planejado (copia o valor pro Realizado sem precisar digitar). */
+.budget-pivot-cell-value{margin-right:6px;}
+.budget-pivot-pago-btn{background:none;border:none;cursor:pointer;font-size:13px;padding:0 2px;line-height:1;vertical-align:middle;opacity:.55;}
+.budget-pivot-pago-btn:hover{opacity:1;}
+.budget-pivot-pago-btn.is-pago{opacity:1;}
+
+/* 171ª rodada, pedido da Raquel: os 3 cartões de resumo (Planejado/
+   Realizado/Diferença) ficam coloridos conforme a comparação geral:
+   realizado == planejado -> amarelo; realizado > planejado (estourou) ->
+   vermelho; realizado < planejado (dentro do orçamento, sobrando) -> verde.
+   Substitui/estende a legenda antiga de ícones (que seguia marcando linha
+   por linha na aba "Geral", ver .row-over/.row-unplanned acima). */
+.summary-card-green{background:#eaf7ee;border-color:#8fd19e;}
+.summary-card-yellow{background:#fff8e1;border-color:#e4c441;}
+.summary-card-red{background:#fdf1ef;border-color:#e5675c;}
 
 /* ---------- Kanban (Demandas) — uma lista por pessoa da equipe ---------- */
 .kanban{display:flex;gap:14px;margin-top:16px;overflow-x:auto;padding-bottom:8px;align-items:flex-start;}

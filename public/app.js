@@ -7137,8 +7137,19 @@
     $('#demCardTitle').value = demanda ? demanda.title : '';
     $('#demCardStatus').value = demanda ? demanda.status : 'a_fazer';
     $('#demCardDueDate').value = demanda ? (demanda.dueDate || '') : '';
-    $('#demCardDueDate').disabled = !!demanda && !canChangeDueDate();
-    $('#demCardDueDate').title = (!!demanda && !canChangeDueDate()) ? 'Só admin, gerente ou coordenador(a) podem alterar a data de entrega.' : '';
+    // 166ª rodada, pedido da Raquel: "ainda n esta dando certo p a equipe
+    // atualizar as das de entrega das demandas" -- o backend já tinha
+    // liberado isso pra qualquer pessoa desde 11/12/2026 (commit
+    // f0a4547, ver routes/demandas.js), mas este campo aqui continuava
+    // desabilitado no FRONTEND pra quem não fosse admin/gerente/
+    // coordenador(a) -- ficou pra trás quando a trava do backend foi
+    // removida, então a equipe via o campo cinza e achava que a mudança
+    // não tinha "pego". Removido: o campo de data de entrega agora fica
+    // sempre liberado pra edição aqui, igual título/status/etc. no
+    // resto deste mesmo modal -- quem pode abrir o card já tem acesso
+    // pra editar esse campo, sem checagem de cargo nenhuma. Não mexe em
+    // `canChangeDueDate()` abaixo, que continua sendo usada só pro botão
+    // Excluir (158ª rodada) -- ver o comentário dela mais abaixo.
     // Marca (37ª rodada, pedido da Raquel): opcional -- mostra o ícone da
     // marca no início do título do card. Demanda vinda de Agendamento/
     // Influencer já chega com isso preenchido sozinho; quem cria direto
@@ -7201,10 +7212,11 @@
     // 158ª rodada (3º pedido), pedido literal da Raquel: "A coordenadora,
     // pode (...) excluir demandas (...) de qualquer pessoa e em qualquer
     // card" -- gerente/coordenador(a)/admin também enxergam "Excluir",
-    // não só quem criou o card (mesma regra de acesso de `canChangeDueDate`,
-    // já usada pro campo de data de entrega acima -- ver comentário dela).
-    // A API (DELETE /api/demandas/:id) já recusa quem não tem essa
-    // permissão, então o botão nunca é a única trava.
+    // não só quem criou o card (reaproveita `canChangeDueDate()`, que
+    // desde a 166ª rodada só serve pra ISSO -- não mexe mais no campo de
+    // data de entrega, ver o comentário dela). A API (DELETE
+    // /api/demandas/:id) já recusa quem não tem essa permissão, então o
+    // botão nunca é a única trava.
     $('#demCardDelete').hidden = !demanda || !(isCardCreator || canChangeDueDate());
     $('#demCardLeave').hidden = !demanda || !isCardAssignee;
     // 105ª rodada, pedido da Raquel: mover o card entre Quadro Geral <->
@@ -8736,12 +8748,21 @@
   }
 
   // 112ª rodada, pedido da Raquel: "em demandas, só quem pode trocar a
-  // data de entrega é o admin, coordenador ou gerente." Mesma regra de
-  // acesso de sempre. Só desabilita o CAMPO aqui, como conveniência -- a
-  // API (PUT /api/demandas/:id, ver canChangeDueDate em routes/
-  // demandas.js) já recusa com 403 quem não tem essa permissão, então
-  // nunca é a única trava. Não vale pra CRIAR um card novo (só pra
-  // trocar a data de um já existente).
+  // data de entrega é o admin, coordenador ou gerente." Criada pra
+  // desabilitar o campo de data de entrega do card E pro backend recusar
+  // a troca (PUT /api/demandas/:id).
+  //
+  // 166ª rodada (11-14/12/2026): essa regra mudou -- a Raquel pediu o
+  // oposto ("tbm preciso que qualquer um possa alterar a data de entrega
+  // de uma demanda", commit f0a4547) e o backend parou de chamar o
+  // equivalente desta função pra validar a troca de data. Só que esta
+  // função (do FRONTEND) continuou desabilitando o campo sozinha,
+  // achando que a regra ainda valia -- ninguém tinha reparado que ela é
+  // independente da de `routes/demandas.js`. Removida a chamada que
+  // desabilitava o campo de data (ver `openDemandaModal` acima); esta
+  // função continua existindo só porque também decide quem vê o botão
+  // "Excluir" (158ª rodada, mais abaixo) -- essa parte não mudou, então
+  // a função em si fica igual.
   function canChangeDueDate() {
     return !!currentUser && (currentUser.isSuperAdmin || currentUser.cargo === 'gerente' || currentUser.cargo === 'coordenador');
   }

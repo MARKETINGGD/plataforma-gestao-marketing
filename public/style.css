@@ -1120,6 +1120,9 @@ button{font-weight:700;}
 .agenda-dot-feira{background:#F2994A;}
 .agenda-dot-captacao{background:#27AE60;}
 .agenda-dot-imersao{background:#E91E8C;}
+/* Rodada atual, pedido da Raquel: Treinamentos passou a entrar na Agenda
+   junto com Immersiones -- cor própria (roxo), igual critério das demais. */
+.agenda-dot-treinamento{background:#8E44AD;}
 .agenda-chip{font-size:10.5px;line-height:1.35;background:var(--bg);border-radius:6px;padding:3px 5px 3px 7px;cursor:pointer;text-align:left;border:none;color:var(--text);border-left-width:4px;border-left-style:solid;width:100%;}
 .agenda-chip:hover{background:#EFEBFC;}
 .agenda-chip b{display:block;font-weight:700;}
@@ -1127,6 +1130,7 @@ button{font-weight:700;}
 .agenda-chip.agenda-chip-feira{border-left-color:#F2994A;}
 .agenda-chip.agenda-chip-captacao{border-left-color:#27AE60;}
 .agenda-chip.agenda-chip-imersao{border-left-color:#E91E8C;}
+.agenda-chip.agenda-chip-treinamento{border-left-color:#8E44AD;}
 
 /* ---------- Cronograma de Marketing — Prévia do Feed ---------- */
 .feed-preview-list{display:flex;flex-wrap:wrap;gap:20px;margin-top:16px;}

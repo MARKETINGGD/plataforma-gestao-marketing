@@ -659,6 +659,11 @@
             <button class="btn-secondary" id="demandasNewListBtn" hidden>+ Nova lista</button>
             <button class="btn-secondary" id="demandasToggleArchived">Ver arquivadas</button>
             <button class="btn-secondary" id="demandasHistoryBtn">Histórico</button>
+            <!-- Rodada atual, pedido da Raquel: "podendo ser criada esse
+                 agendamento de captação tanto pela aba demanda, quanto
+                 pela aba agenda" -- mesmo modal global #captacaoModal
+                 (ver abaixo), reaproveitado aqui (routes/captacoes.js). -->
+            <button class="btn-secondary" id="demandasNovaCaptacaoBtn" type="button">+ Nova Captação</button>
             <button class="btn-primary" id="demandasNewBtn">+ Nova demanda</button>
           </div>
         </div>
@@ -3272,43 +3277,16 @@
            app.js. -->
       <section id="view-agenda" class="view" hidden>
         <h2>Agenda</h2>
-        <p class="muted">Calendário mensal com Eventos, Feiras, Captações e Imersões -- cada tipo com uma cor, filtráveis abaixo. Feiras/Eventos/Imersões são editados nos módulos deles (Feiras, Eventos, Ações Sazonais); Captações são cadastradas direto aqui.</p>
+        <p class="muted">Calendário mensal com Eventos, Feiras, Captações, Immersiones e Treinamentos -- cada tipo com uma cor, filtráveis abaixo. Feiras/Eventos continuam editados nos módulos deles (Feiras, Eventos); Captações, Immersiones e Treinamentos podem ser cadastrados e editados direto aqui -- fica tudo sincronizado com as abas Demandas e Ações Sazonais.</p>
 
         <div class="agenda-filtros no-print">
           <label class="agenda-filtro-item"><input type="checkbox" id="agendaFiltroEvento" checked><span class="agenda-dot agenda-dot-evento"></span> Eventos</label>
           <label class="agenda-filtro-item"><input type="checkbox" id="agendaFiltroFeira" checked><span class="agenda-dot agenda-dot-feira"></span> Feiras</label>
           <label class="agenda-filtro-item"><input type="checkbox" id="agendaFiltroCaptacao" checked><span class="agenda-dot agenda-dot-captacao"></span> Captações</label>
-          <label class="agenda-filtro-item"><input type="checkbox" id="agendaFiltroImersao" checked><span class="agenda-dot agenda-dot-imersao"></span> Imersões</label>
-          <button class="btn-primary" id="agendaNovaCaptacaoBtn" type="button" style="margin-left:auto;">+ Nova Captação</button>
-        </div>
-
-        <div id="agendaCaptacaoFormWrap" class="form-card" hidden>
-          <h3 id="agendaCaptacaoFormTitle">Nova captação</h3>
-          <input type="hidden" id="agendaCaptacaoFormId">
-          <div class="form-row">
-            <div><label>Título</label><input id="agendaCaptacaoFormTitulo" type="text" placeholder="Ex.: Captação catálogo verão"></div>
-            <div><label>Marca (opcional)</label>
-              <select id="agendaCaptacaoFormBrand">
-                <option value="">-- não se aplica --</option>
-                <option value="debacco">De Bacco</option>
-                <option value="ghelplus">GhelPlus</option>
-              </select>
-            </div>
-          </div>
-          <div class="form-row">
-            <div><label>Data de início</label><input id="agendaCaptacaoFormDataInicio" type="date"></div>
-            <div><label>Data de fim -- deixe em branco se for só 1 dia</label><input id="agendaCaptacaoFormDataFim" type="date"></div>
-          </div>
-          <label>Local (opcional)</label>
-          <input id="agendaCaptacaoFormLocal" type="text" placeholder="Ex.: Estúdio SP">
-          <label>Observações</label>
-          <textarea id="agendaCaptacaoFormObs" rows="2"></textarea>
-          <div id="agendaCaptacaoFormError" class="error" hidden></div>
-          <div class="form-actions">
-            <button id="agendaCaptacaoFormSave" class="btn-primary">Salvar</button>
-            <button id="agendaCaptacaoFormDelete" class="danger" type="button" hidden>Excluir</button>
-            <button id="agendaCaptacaoFormCancel" class="btn-secondary">Cancelar</button>
-          </div>
+          <label class="agenda-filtro-item"><input type="checkbox" id="agendaFiltroImersao" checked><span class="agenda-dot agenda-dot-imersao"></span> Immersiones</label>
+          <label class="agenda-filtro-item"><input type="checkbox" id="agendaFiltroTreinamento" checked><span class="agenda-dot agenda-dot-treinamento"></span> Treinamentos</label>
+          <button class="btn-secondary" id="agendaNovaAcaoBtn" type="button" style="margin-left:auto;">+ Immersiones/Treinamento</button>
+          <button class="btn-primary" id="agendaNovaCaptacaoBtn" type="button">+ Nova Captação</button>
         </div>
 
         <div id="agendaDetalhesWrap" class="form-card" hidden>
@@ -4681,6 +4659,93 @@
       <!-- Excluir (53ª rodada: agora só quem CRIOU o card vê/usa esse
            botão — quem só foi marcado usa "Sair do card" acima). -->
       <button id="demCardDelete" class="btn-secondary danger">Excluir</button>
+    </div>
+  </div>
+</div>
+
+<!-- Captações (160ª rodada, formulário original vivia dentro de
+     section#view-agenda -- rodada atual, pedido da Raquel: "podendo ser
+     criada esse agendamento de captação tanto pela aba demanda, quanto
+     pela aba agenda" -- virou modal GLOBAL (mesmo padrão de #demandaModal
+     etc.) pra poder ser aberto tanto da Agenda quanto de Demandas, ver
+     app.js openAgendaCaptacaoForm/routes/captacoes.js. -->
+<div id="captacaoModal" class="modal-overlay" hidden>
+  <div class="modal modal-small">
+    <div class="modal-header">
+      <div class="modal-title-input" style="font-weight:700;padding:6px;" id="agendaCaptacaoFormTitle">Nova captação</div>
+      <button id="captacaoModalCloseBtn" class="btn-link">Fechar ✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="agendaCaptacaoFormId">
+      <div class="modal-row modal-row-2">
+        <div><label>Título</label><input id="agendaCaptacaoFormTitulo" type="text" placeholder="Ex.: Captação catálogo verão"></div>
+        <div><label>Marca *</label>
+          <select id="agendaCaptacaoFormBrand">
+            <option value="">Selecione...</option>
+            <option value="debacco">De Bacco</option>
+            <option value="ghelplus">GhelPlus</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-row modal-row-2">
+        <div><label>Data de início</label><input id="agendaCaptacaoFormDataInicio" type="date"></div>
+        <div><label>Data de fim -- deixe em branco se for só 1 dia</label><input id="agendaCaptacaoFormDataFim" type="date"></div>
+      </div>
+      <label>Local (opcional)</label>
+      <input id="agendaCaptacaoFormLocal" type="text" placeholder="Ex.: Estúdio SP">
+      <label>Observações</label>
+      <textarea id="agendaCaptacaoFormObs" rows="2"></textarea>
+      <label>Quem está envolvido *</label>
+      <div id="agendaCaptacaoFormEnvolvidosList" class="chip-picker"></div>
+      <div id="agendaCaptacaoFormError" class="error" hidden></div>
+      <div class="form-actions">
+        <button id="agendaCaptacaoFormSave" class="btn-primary">Salvar</button>
+        <button id="agendaCaptacaoFormDelete" class="btn-secondary danger" type="button" hidden>Excluir</button>
+        <button id="agendaCaptacaoFormCancel" class="btn-secondary">Cancelar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Immersiones/Treinamentos direto pela Agenda (rodada atual, pedido da
+     Raquel: "ao cadastrar uma imersão na aba relatorio de ações
+     sazonais, ela deve aparecer na aba agenda e vice versa") --
+     formulário simplificado (só os campos essenciais) que lê/grava
+     direto em /api/acoes-sazonais/actions, mesma coleção que Ações
+     Sazonais usa -- ver app.js openAgendaAcaoForm. -->
+<div id="agendaAcaoModal" class="modal-overlay" hidden>
+  <div class="modal modal-small">
+    <div class="modal-header">
+      <div class="modal-title-input" style="font-weight:700;padding:6px;" id="agendaAcaoFormTitle">Novo agendamento</div>
+      <button id="agendaAcaoModalCloseBtn" class="btn-link">Fechar ✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-row modal-row-2">
+        <div><label>Marca *</label>
+          <select id="agendaAcaoFormBrand">
+            <option value="debacco">De Bacco</option>
+            <option value="ghelplus">GhelPlus</option>
+          </select>
+        </div>
+        <div><label>Tipo *</label><select id="agendaAcaoFormTipo"></select></div>
+      </div>
+      <label>Título *</label>
+      <input id="agendaAcaoFormTitulo" type="text" placeholder="Ex.: Immersiones showroom SP">
+      <label>Fluxo do orçamento *</label>
+      <select id="agendaAcaoFormFluxo"></select>
+      <div class="modal-row modal-row-2">
+        <div><label>Data de início</label><input id="agendaAcaoFormDataInicio" type="date"></div>
+        <div><label>Data de fim</label><input id="agendaAcaoFormDataFim" type="date"></div>
+      </div>
+      <p class="muted" style="font-size:12px;">Só os campos essenciais de agendamento -- pra preencher relatório, valores e outros detalhes, use a aba Ações Sazonais.</p>
+      <label>Quem fará *</label>
+      <div id="agendaAcaoFormResponsaveisList" class="chip-picker"></div>
+      <div id="agendaAcaoFormError" class="error" hidden></div>
+      <div class="form-actions">
+        <button id="agendaAcaoFormSave" class="btn-primary">Salvar</button>
+        <button id="agendaAcaoFormDelete" class="btn-secondary danger" type="button" hidden>Excluir</button>
+        <button id="agendaAcaoFormCancel" class="btn-secondary">Cancelar</button>
+      </div>
     </div>
   </div>
 </div>

@@ -15177,13 +15177,32 @@
   let agendaCalMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
   let agendaItens = [];
   let editingCaptacaoId = null;
+  // Rodada atual, pedido da Raquel: pessoas marcadas como envolvidas numa
+  // captação -- mesmo padrão de chip-picker já usado em Agendamento de
+  // redes sociais (ver renderInvolvedChips/socialInvolvedIds).
+  let agendaCaptacaoEnvolvidosIds = new Set();
+  // Rodada atual: estado do formulário de Immersiones/Treinamentos aberto
+  // direto pela Agenda ("vice versa" -- pedido da Raquel: "ao cadastrar
+  // uma imersão na aba relatorio de ações sazonais, ela deve aparecer na
+  // aba agenda e vice versa"). Os dois tipos usam o MESMO formulário
+  // simplificado aqui, que lê/grava direto em /api/acoes-sazonais/actions
+  // (mesma coleção, nunca duplica cadastro).
+  let editingAgendaAcaoId = null;
+  let agendaAcaoFluxos = [];
+  let agendaAcaoResponsaveisIds = new Set();
 
-  const AGENDA_TIPO_LABEL = { evento: 'Evento', feira: 'Feira', captacao: 'Captação', imersao: 'Imersão' };
+  const AGENDA_TIPO_LABEL = { evento: 'Evento', feira: 'Feira', captacao: 'Captação', imersao: 'Immersiones', treinamento: 'Treinamento' };
   const AGENDA_TIPO_HINT = {
     evento: 'Esse evento é editado no módulo Eventos (menu Feiras e Eventos).',
     feira: 'Essa feira é editada no módulo Feiras (menu Feiras e Eventos).',
-    imersao: 'Essa imersão é uma ação do tipo "Immersione" em Ações Sazonais -- edite por lá.',
     captacao: ''
+  };
+  // Immersiones é exclusiva De Bacco (confirmado com a Raquel); Treinamento
+  // vale pras duas marcas -- mesma regra já aplicada em Ações Sazonais
+  // (ver asSelectableTypeLabelsForBrand).
+  const AGENDA_ACAO_TIPOS_POR_BRAND = {
+    debacco: { imersoes: 'Immersiones', treinamentos: 'Treinamento' },
+    ghelplus: { treinamentos: 'Treinamento' }
   };
 
   async function loadAgenda() {
@@ -15201,7 +15220,8 @@
       evento: $('#agendaFiltroEvento').checked,
       feira: $('#agendaFiltroFeira').checked,
       captacao: $('#agendaFiltroCaptacao').checked,
-      imersao: $('#agendaFiltroImersao').checked
+      imersao: $('#agendaFiltroImersao').checked,
+      treinamento: $('#agendaFiltroTreinamento').checked
     };
   }
 
@@ -15265,6 +15285,11 @@
   function openAgendaItem(it) {
     if (it.tipo === 'captacao') {
       openAgendaCaptacaoForm(it);
+    } else if (it.tipo === 'imersao' || it.tipo === 'treinamento') {
+      // Rodada atual: deixou de ser só um aviso somente-leitura -- agora
+      // abre direto um formulário de edição (ver openAgendaAcaoForm),
+      // satisfazendo o pedido "vice versa... deve ser tudo sincronizado".
+      openAgendaAcaoForm(it);
     } else {
       $('#agendaDetalhesTitulo').textContent = `${AGENDA_TIPO_LABEL[it.tipo]}: ${it.titulo}`;
       const periodo = it.dataInicio === it.dataFim ? fmtDate(it.dataInicio) : `${fmtDate(it.dataInicio)} a ${fmtDate(it.dataFim)}`;
@@ -15283,14 +15308,41 @@
     agendaCalMonth = new Date(agendaCalMonth.getFullYear(), agendaCalMonth.getMonth() + 1, 1);
     renderAgendaCalendar();
   };
-  ['agendaFiltroEvento', 'agendaFiltroFeira', 'agendaFiltroCaptacao', 'agendaFiltroImersao'].forEach((id) => {
+  ['agendaFiltroEvento', 'agendaFiltroFeira', 'agendaFiltroCaptacao', 'agendaFiltroImersao', 'agendaFiltroTreinamento'].forEach((id) => {
     $('#' + id).onchange = renderAgendaCalendar;
   });
+
+  // Chip-picker de envolvidos da captação -- mesmo padrão visual/comportamental
+  // de renderInvolvedChips (Agendamento de redes sociais), sem estrela de
+  // responsável (Raquel não pediu essa distinção aqui; cada demanda
+  // auto-gerada já nasce com a própria pessoa como responsável, ver
+  // routes/captacoes.js).
+  function renderAgendaCaptacaoEnvolvidosChips() {
+    const wrap = $('#agendaCaptacaoFormEnvolvidosList');
+    wrap.innerHTML = '';
+    if (teamMembers.length === 0) {
+      wrap.innerHTML = '<span class="chip-empty">Nenhum usuário cadastrado ainda.</span>';
+      return;
+    }
+    teamMembers.forEach((u) => {
+      const chip = document.createElement('label');
+      chip.className = 'chip-toggle' + (agendaCaptacaoEnvolvidosIds.has(u.id) ? ' active' : '');
+      chip.innerHTML = `<input type="checkbox" ${agendaCaptacaoEnvolvidosIds.has(u.id) ? 'checked' : ''}> ${escapeHtml(u.name)}`;
+      chip.querySelector('input').onchange = (ev) => {
+        if (ev.target.checked) agendaCaptacaoEnvolvidosIds.add(u.id);
+        else agendaCaptacaoEnvolvidosIds.delete(u.id);
+      };
+      wrap.appendChild(chip);
+    });
+  }
 
   function openAgendaCaptacaoForm(it) {
     // `it` aqui é o item já serializado por GET /api/agenda (tem
     // sourceId, não `id` de captação puro) -- tanto faz vir dali (clique
-    // num chip) quanto de null (botão "+ Nova Captação").
+    // num chip) quanto de null (botão "+ Nova Captação", disponível na
+    // própria Agenda e, rodada atual, também na aba Demandas -- pedido da
+    // Raquel: "podendo ser criada esse agendamento de captação tanto pela
+    // aba demanda, quanto pela aba agenda").
     editingCaptacaoId = it ? it.sourceId : null;
     $('#agendaCaptacaoFormTitle').textContent = it ? 'Editar captação' : 'Nova captação';
     $('#agendaCaptacaoFormTitulo').value = it ? it.titulo : '';
@@ -15299,13 +15351,17 @@
     $('#agendaCaptacaoFormDataFim').value = it ? it.dataFim : '';
     $('#agendaCaptacaoFormLocal').value = it ? (it.local || '') : '';
     $('#agendaCaptacaoFormObs').value = it ? (it.observacoes || '') : '';
+    agendaCaptacaoEnvolvidosIds = new Set(it && Array.isArray(it.envolvidos) ? it.envolvidos : []);
+    renderAgendaCaptacaoEnvolvidosChips();
     $('#agendaCaptacaoFormError').hidden = true;
     $('#agendaCaptacaoFormDelete').hidden = !it;
     $('#agendaDetalhesWrap').hidden = true;
-    $('#agendaCaptacaoFormWrap').hidden = false;
+    $('#captacaoModal').hidden = false;
   }
   $('#agendaNovaCaptacaoBtn').onclick = () => openAgendaCaptacaoForm(null);
-  $('#agendaCaptacaoFormCancel').onclick = () => { $('#agendaCaptacaoFormWrap').hidden = true; };
+  $('#demandasNovaCaptacaoBtn').onclick = () => openAgendaCaptacaoForm(null);
+  $('#agendaCaptacaoFormCancel').onclick = () => { $('#captacaoModal').hidden = true; };
+  $('#captacaoModalCloseBtn').onclick = () => { $('#captacaoModal').hidden = true; };
   $('#agendaCaptacaoFormSave').onclick = async () => {
     const payload = {
       titulo: $('#agendaCaptacaoFormTitulo').value.trim(),
@@ -15313,15 +15369,28 @@
       dataInicio: $('#agendaCaptacaoFormDataInicio').value,
       dataFim: $('#agendaCaptacaoFormDataFim').value,
       local: $('#agendaCaptacaoFormLocal').value.trim(),
-      observacoes: $('#agendaCaptacaoFormObs').value.trim()
+      observacoes: $('#agendaCaptacaoFormObs').value.trim(),
+      envolvidos: Array.from(agendaCaptacaoEnvolvidosIds)
     };
     if (!payload.titulo) {
       $('#agendaCaptacaoFormError').textContent = 'Informe o título da captação.';
       $('#agendaCaptacaoFormError').hidden = false;
       return;
     }
+    // Rodada atual, pedido explícito da Raquel: "precisa apontar na hora
+    // do cadastro quem esta envolvido e a marca" -- marca virou obrigatória.
+    if (!payload.brand) {
+      $('#agendaCaptacaoFormError').textContent = 'Escolha a marca da captação.';
+      $('#agendaCaptacaoFormError').hidden = false;
+      return;
+    }
     if (!payload.dataInicio) {
       $('#agendaCaptacaoFormError').textContent = 'Informe a data da captação.';
+      $('#agendaCaptacaoFormError').hidden = false;
+      return;
+    }
+    if (payload.envolvidos.length === 0) {
+      $('#agendaCaptacaoFormError').textContent = 'Marque quem está envolvido nesta captação.';
       $('#agendaCaptacaoFormError').hidden = false;
       return;
     }
@@ -15331,7 +15400,7 @@
       } else {
         await api('/api/captacoes', { method: 'POST', body: JSON.stringify(payload) });
       }
-      $('#agendaCaptacaoFormWrap').hidden = true;
+      $('#captacaoModal').hidden = true;
       await loadAgenda();
     } catch (e) {
       $('#agendaCaptacaoFormError').textContent = e.message;
@@ -15343,11 +15412,147 @@
     if (!confirm('Excluir esta captação?')) return;
     try {
       await api('/api/captacoes/' + editingCaptacaoId, { method: 'DELETE' });
-      $('#agendaCaptacaoFormWrap').hidden = true;
+      $('#captacaoModal').hidden = true;
       await loadAgenda();
     } catch (e) {
       $('#agendaCaptacaoFormError').textContent = e.message;
       $('#agendaCaptacaoFormError').hidden = false;
+    }
+  };
+
+  // ---------- Immersiones / Treinamentos direto pela Agenda (rodada
+  // atual, pedido da Raquel: "ao cadastrar uma imersão na aba relatorio
+  // de ações sazonais, ela deve aparecer na aba agenda e vice versa") --
+  // formulário simplificado (só os campos essenciais de agendamento) que
+  // lê/grava direto em /api/acoes-sazonais/actions -- mesma coleção que
+  // Ações Sazonais usa, nunca duplica cadastro (mesma filosofia de
+  // sempre desta tela, ver comentário no topo de routes/agenda.js).
+  // Editar por aqui NÃO mexe no restante dos campos do relatório
+  // completo (fluxo/relatório/valores) -- quem precisar disso continua
+  // indo em Ações Sazonais; a Agenda só cobre o essencial de agendamento.
+  function agendaAcaoTipoOptionsHTML(brand, current) {
+    const opts = AGENDA_ACAO_TIPOS_POR_BRAND[brand] || {};
+    return Object.entries(opts).map(([k, label]) => `<option value="${k}" ${k === current ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('');
+  }
+
+  async function agendaAcaoCarregarFluxos(brand) {
+    try {
+      const r = await api('/api/acoes-sazonais/actions/fluxos?brand=' + encodeURIComponent(brand));
+      agendaAcaoFluxos = r.fluxos || [];
+    } catch (e) { agendaAcaoFluxos = []; }
+    const current = $('#agendaAcaoFormFluxo').dataset.current || '';
+    $('#agendaAcaoFormFluxo').innerHTML = '<option value="">Selecione...</option>'
+      + agendaAcaoFluxos.map((f) => `<option value="${escapeHtml(f)}" ${f === current ? 'selected' : ''}>${escapeHtml(f)}</option>`).join('');
+  }
+
+  function renderAgendaAcaoResponsaveisChips() {
+    const wrap = $('#agendaAcaoFormResponsaveisList');
+    wrap.innerHTML = '';
+    if (teamMembers.length === 0) {
+      wrap.innerHTML = '<span class="chip-empty">Nenhum usuário cadastrado ainda.</span>';
+      return;
+    }
+    teamMembers.forEach((u) => {
+      const chip = document.createElement('label');
+      chip.className = 'chip-toggle' + (agendaAcaoResponsaveisIds.has(u.id) ? ' active' : '');
+      chip.innerHTML = `<input type="checkbox" ${agendaAcaoResponsaveisIds.has(u.id) ? 'checked' : ''}> ${escapeHtml(u.name)}`;
+      chip.querySelector('input').onchange = (ev) => {
+        if (ev.target.checked) agendaAcaoResponsaveisIds.add(u.id);
+        else agendaAcaoResponsaveisIds.delete(u.id);
+      };
+      wrap.appendChild(chip);
+    });
+  }
+
+  async function openAgendaAcaoForm(it) {
+    // `it` vem de GET /api/agenda (tipo 'imersao'/'treinamento') quando é
+    // edição, ou null + tipoPadrao quando é criação pelo botão "+ Nova
+    // Immersiones/Treinamento".
+    editingAgendaAcaoId = it ? it.sourceId : null;
+    const tipo = it ? (it.tipo === 'imersao' ? 'imersoes' : 'treinamentos') : 'treinamentos';
+    // Nota: a Agenda vive numa IIFE separada da de Ações Sazonais (não
+    // compartilha o filtro de marca de lá, `asBrand`) -- ao criar nova,
+    // começa em De Bacco (marca mais comum pra Immersiones) e a pessoa
+    // troca no próprio formulário se for Treinamento de GhelPlus.
+    const brand = it ? it.brand : 'debacco';
+    $('#agendaAcaoFormTitle').textContent = it ? `Editar ${AGENDA_TIPO_LABEL[it.tipo]}` : 'Novo agendamento (Immersiones/Treinamento)';
+    $('#agendaAcaoFormBrand').value = brand;
+    $('#agendaAcaoFormTipo').innerHTML = agendaAcaoTipoOptionsHTML(brand, tipo);
+    $('#agendaAcaoFormTitulo').value = it ? it.titulo : '';
+    $('#agendaAcaoFormDataInicio').value = it ? it.dataInicio : '';
+    $('#agendaAcaoFormDataFim').value = it ? it.dataFim : '';
+    $('#agendaAcaoFormFluxo').dataset.current = it ? (it.fluxo || '') : '';
+    agendaAcaoResponsaveisIds = new Set(it && Array.isArray(it.responsaveis) ? it.responsaveis : []);
+    renderAgendaAcaoResponsaveisChips();
+    await agendaAcaoCarregarFluxos($('#agendaAcaoFormBrand').value);
+    $('#agendaAcaoFormError').hidden = true;
+    $('#agendaAcaoFormDelete').hidden = !it;
+    $('#agendaDetalhesWrap').hidden = true;
+    $('#agendaAcaoModal').hidden = false;
+  }
+  $('#agendaNovaAcaoBtn').onclick = () => openAgendaAcaoForm(null);
+  $('#agendaAcaoFormCancel').onclick = () => { $('#agendaAcaoModal').hidden = true; };
+  $('#agendaAcaoModalCloseBtn').onclick = () => { $('#agendaAcaoModal').hidden = true; };
+  $('#agendaAcaoFormBrand').onchange = async (e) => {
+    const brand = e.target.value;
+    const keepTipo = $('#agendaAcaoFormTipo').value;
+    $('#agendaAcaoFormTipo').innerHTML = agendaAcaoTipoOptionsHTML(brand, keepTipo);
+    // Fluxo é por marca -- trocar de marca descarta o fluxo escolhido
+    // antes (lista de opções é diferente).
+    delete $('#agendaAcaoFormFluxo').dataset.current;
+    await agendaAcaoCarregarFluxos(brand);
+  };
+  $('#agendaAcaoFormSave').onclick = async () => {
+    const titulo = $('#agendaAcaoFormTitulo').value.trim();
+    if (!titulo) {
+      $('#agendaAcaoFormError').textContent = 'Informe o título.';
+      $('#agendaAcaoFormError').hidden = false;
+      return;
+    }
+    const fluxo = $('#agendaAcaoFormFluxo').value;
+    if (!fluxo) {
+      $('#agendaAcaoFormError').textContent = 'Escolha o fluxo do orçamento.';
+      $('#agendaAcaoFormError').hidden = false;
+      return;
+    }
+    const dataInicio = $('#agendaAcaoFormDataInicio').value;
+    if (!dataInicio) {
+      $('#agendaAcaoFormError').textContent = 'Informe a data de início.';
+      $('#agendaAcaoFormError').hidden = false;
+      return;
+    }
+    const payload = {
+      brand: $('#agendaAcaoFormBrand').value,
+      type: $('#agendaAcaoFormTipo').value,
+      title: titulo,
+      fluxo,
+      dataInicio,
+      dataFim: $('#agendaAcaoFormDataFim').value || dataInicio,
+      responsaveis: Array.from(agendaAcaoResponsaveisIds)
+    };
+    try {
+      if (editingAgendaAcaoId) {
+        await api('/api/acoes-sazonais/actions/' + editingAgendaAcaoId, { method: 'PUT', body: JSON.stringify(payload) });
+      } else {
+        await api('/api/acoes-sazonais/actions', { method: 'POST', body: JSON.stringify(payload) });
+      }
+      $('#agendaAcaoModal').hidden = true;
+      await loadAgenda();
+    } catch (e) {
+      $('#agendaAcaoFormError').textContent = e.message;
+      $('#agendaAcaoFormError').hidden = false;
+    }
+  };
+  $('#agendaAcaoFormDelete').onclick = async () => {
+    if (!editingAgendaAcaoId) return;
+    if (!confirm('Excluir esta ação? Essa operação não pode ser desfeita.')) return;
+    try {
+      await api('/api/acoes-sazonais/actions/' + editingAgendaAcaoId, { method: 'DELETE' });
+      $('#agendaAcaoModal').hidden = true;
+      await loadAgenda();
+    } catch (e) {
+      $('#agendaAcaoFormError').textContent = e.message;
+      $('#agendaAcaoFormError').hidden = false;
     }
   };
 
@@ -20181,10 +20386,14 @@ Total atual: ${totalAtualTexto}. Automático (calculado pelos registros de saíd
   // aggCategoryBreakdown/actionEstados/actionMacroRegioes do app original,
   // ver claude/PLANO-MIGRACAO-ACOES-SAZONAIS-124.md) ----
   const AS_MONTH_LABELS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  // Rodada atual, pedido da Raquel: "ter que apontar quem fará e gerar a
+  // demanda" -- só pra Immersiones/Treinamentos (espelha
+  // AS_AGENDA_DEMAND_TYPES em routes/acoesSazonais.js).
+  const AS_AGENDA_DEMAND_TYPES = ['imersoes', 'treinamentos'];
   const AS_TYPE_LABELS = {
     nova_acao: 'Nova Ação', novo_evento: 'Evento', nova_feira: 'Feira',
     acao_influencer: 'Ação com Influencer', rodada_negocios: 'Rodada de Negócios',
-    imersoes: 'Immersione', treinamentos: 'Treinamentos', mostra: 'Mostra',
+    imersoes: 'Immersiones', treinamentos: 'Treinamentos', mostra: 'Mostra',
     campanha_vendas: 'Campanha de Vendas', campanha_institucional: 'Campanha Institucional',
     relacionamento: 'Relacionamento', patrocinio: 'Patrocínios',
     material_pdv: 'Material de PDV', campanha_cooperada: 'Campanha Cooperada'
@@ -21145,6 +21354,9 @@ Total atual: ${totalAtualTexto}. Automático (calculado pelos registros de saíd
     if (!regioes.length) regioes = [{ cidade: '', estado: '' }];
     let monthlyEntries = (a.monthlyEntries || []).map((e) => ({ ...e, vendasProdutos: asNormalizeProdutos(e.vendasProdutos) }));
     let reportProdutos = asNormalizeProdutos(r.vendasProdutos);
+    // Rodada atual: quem fará a Immersiones/Treinamento -- ver
+    // asFieldResponsaveis acima e updateConditionalFields abaixo.
+    let asResponsaveisIds = new Set(Array.isArray(a.responsaveis) ? a.responsaveis : []);
 
     let fluxos = [];
     try {
@@ -21215,6 +21427,15 @@ Total atual: ${totalAtualTexto}. Automático (calculado pelos registros de saíd
           </div>
           <div class="field"><label>Cliente</label><input type="text" id="asFCliente" value="${escapeHtml(a.cliente)}" /></div>
           <div class="field full"><label>Colaboradores à frente da organização</label><input type="text" id="asFColaboradores" value="${escapeHtml(Array.isArray(a.colaboradores) ? a.colaboradores.join(', ') : (a.colaboradores || ''))}" placeholder="Separe os nomes por vírgula" /></div>
+          <!-- Rodada atual, pedido da Raquel: "ter que apontar quem fará"
+               -- só pra Immersiones/Treinamentos (ver updateConditionalFields
+               abaixo). Diferente de Colaboradores (texto livre acima),
+               aqui são pessoas de verdade da equipe -- cada uma marcada
+               ganha uma Demanda automática (ver routes/acoesSazonais.js). -->
+          <div class="field full" id="asFieldResponsaveis">
+            <label>Quem fará (gera 1 demanda automática por pessoa) *</label>
+            <div id="asResponsaveisList" class="chip-picker"></div>
+          </div>
           <div class="field full"><label>Documentos da ação (link)</label><input type="text" id="asFDocumentoLink" value="${escapeHtml(a.documentoLink)}" placeholder="Cole aqui o link (Google Drive etc.)" /></div>
         </div>
 
@@ -21516,6 +21737,12 @@ Total atual: ${totalAtualTexto}. Automático (calculado pelos registros de saíd
       const fieldInfluencer = document.getElementById('asFieldInfluencer');
       if (fieldInfluencer) fieldInfluencer.style.display = isInfluencer ? '' : 'none';
 
+      // Rodada atual, pedido da Raquel: "quem fará" só existe pra
+      // Immersiones/Treinamentos (AS_AGENDA_DEMAND_TYPES espelha
+      // routes/acoesSazonais.js).
+      const fieldResponsaveis = document.getElementById('asFieldResponsaveis');
+      if (fieldResponsaveis) fieldResponsaveis.style.display = AS_AGENDA_DEMAND_TYPES.includes(type) ? '' : 'none';
+
       const showParticipantes = asShouldShowParticipantes(type, modalidade);
       document.getElementById('asFieldParticipantes').style.display = showParticipantes ? '' : 'none';
       document.getElementById('asFieldParticipantesLink').style.display = AS_PARTICIPANTS_LIST_TYPES.includes(type) ? '' : 'none';
@@ -21557,12 +21784,38 @@ Total atual: ${totalAtualTexto}. Automático (calculado pelos registros de saíd
       renderMonthlyEntries();
     }
 
+    // Chip-picker de "quem fará" -- mesmo padrão visual/comportamental já
+    // usado em renderInvolvedChips (Agendamento de redes sociais) e em
+    // renderAgendaCaptacaoEnvolvidosChips, sem estrela de responsável
+    // (cada demanda auto-gerada já nasce com a própria pessoa como
+    // responsável, ver routes/acoesSazonais.js).
+    function renderAsResponsaveisChips(){
+      const wrap = document.getElementById('asResponsaveisList');
+      if (!wrap) return;
+      wrap.innerHTML = '';
+      if (teamMembers.length === 0) {
+        wrap.innerHTML = '<span class="chip-empty">Nenhum usuário cadastrado ainda.</span>';
+        return;
+      }
+      teamMembers.forEach((u) => {
+        const chip = document.createElement('label');
+        chip.className = 'chip-toggle' + (asResponsaveisIds.has(u.id) ? ' active' : '');
+        chip.innerHTML = `<input type="checkbox" ${asResponsaveisIds.has(u.id) ? 'checked' : ''}> ${escapeHtml(u.name)}`;
+        chip.querySelector('input').onchange = (ev) => {
+          if (ev.target.checked) asResponsaveisIds.add(u.id);
+          else asResponsaveisIds.delete(u.id);
+        };
+        wrap.appendChild(chip);
+      });
+    }
+
     const metaSelectEl = document.getElementById('asFMetaTipo');
     if (metaSelectEl) metaSelectEl.dataset.currentValue = a.metaTipo || '';
     renderServicos();
     renderRegioes();
     renderMonthlyEntries();
     renderReportProdutos();
+    renderAsResponsaveisChips();
     updateConditionalFields();
 
     document.getElementById('asFType').addEventListener('change', updateConditionalFields);
@@ -21780,6 +22033,12 @@ Total atual: ${totalAtualTexto}. Automático (calculado pelos registros de saíd
       const type = document.getElementById('asFType').value;
       const fluxoVal = document.getElementById('asFFluxo') ? document.getElementById('asFFluxo').value : '';
       if (type !== 'nova_feira' && !fluxoVal) { asToast('Escolha o fluxo do orçamento para esta ação.', true); return; }
+      // Rodada atual, pedido da Raquel: "ter que apontar quem fará" --
+      // sem isso não tem pra quem gerar a demanda automática.
+      if (AS_AGENDA_DEMAND_TYPES.includes(type) && asResponsaveisIds.size === 0) {
+        asToast('Marque quem fará essa Immersiones/Treinamento -- é quem recebe a demanda automática.', true);
+        return;
+      }
       const infSelectVal = document.getElementById('asFInfluencer') ? document.getElementById('asFInfluencer').value : '';
       const payload = {
         brand, type, fluxo: fluxoVal, title,
@@ -21789,6 +22048,7 @@ Total atual: ${totalAtualTexto}. Automático (calculado pelos registros de saíd
         setor: document.getElementById('asFSetor').value,
         cliente: document.getElementById('asFCliente').value,
         colaboradores: document.getElementById('asFColaboradores').value,
+        responsaveis: Array.from(asResponsaveisIds),
         documentoLink: document.getElementById('asFDocumentoLink').value,
         planejado: document.getElementById('asFPlanejado').value !== 'false',
         servicos: servicos,

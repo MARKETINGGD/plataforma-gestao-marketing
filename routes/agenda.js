@@ -14,11 +14,18 @@ const router = express.Router();
 //   - Feiras   (routes/feiras.js, campo dataInicio/dataFim adicionado
 //               nesta mesma rodada)
 //   - Eventos  (routes/eventos.js, idem)
-//   - Captações (routes/captacoes.js, módulo novo desta rodada)
-//   - Imersões  (tipo de ação "imersoes" dentro de Ações Sazonais,
-//               exclusivo De Bacco, usando o período dataInicio/dataFim
-//               que a ação já tem -- decisão confirmada com a Raquel:
-//               puxar de lá, não duplicar cadastro)
+//   - Captações   (routes/captacoes.js, módulo novo da 160ª rodada --
+//                 rodada atual: ganhou campo `envolvidos`, cada pessoa
+//                 marcada gera uma Demanda automática, ver
+//                 utils/scheduleDemandCascade.js)
+//   - Immersiones e Treinamentos (tipos de ação "imersoes"/"treinamentos"
+//                 dentro de Ações Sazonais -- Immersiones é exclusivo De
+//                 Bacco, Treinamentos vale pras duas marcas; usando o
+//                 período dataInicio/dataFim que a ação já tem -- decisão
+//                 confirmada com a Raquel: puxar de lá, não duplicar
+//                 cadastro. Rodada atual: ganharam campo `responsaveis`,
+//                 cada pessoa apontada gera uma Demanda automática, mesmo
+//                 esquema de Captações).
 //
 // Devolve a lista INTEIRA (sem filtro de mês/ano aqui) -- mesmo padrão já
 // usado em /api/social-posts pro Cronograma: quem navega por mês filtra
@@ -54,18 +61,38 @@ function serializeCaptacao(c) {
     dataFim: c.dataFim || c.dataInicio,
     local: c.local || '',
     observacoes: c.observacoes || '',
+    // Rodada atual: pra tela da Agenda já poder pré-carregar quem está
+    // marcado como envolvido ao abrir o formulário de edição direto por
+    // aqui (ver routes/captacoes.js).
+    envolvidos: Array.isArray(c.envolvidos) ? c.envolvidos : [],
     sourceId: c.id
   };
 }
 
-function serializeImersao(a) {
+// Rodada atual, pedido da Raquel: "o mesmo vale para as imerssiones (deve
+// ter esse nome, atualize isso) e treinamentos (adicione isso)" -- Imersão
+// (exclusiva De Bacco) e Treinamento (as duas marcas) são os 2 tipos de
+// Ações Sazonais com data que entram na Agenda; os dois ganham card de
+// Demanda automático por responsável (ver routes/acoesSazonais.js). O
+// nome de exibição confirmado com a Raquel é "Immersiones" (mesma grafia
+// já usada no fluxo do Budget, "Immersiones - 2.5.3.2").
+const AS_AGENDA_TYPE_TO_TIPO = { imersoes: 'imersao', treinamentos: 'treinamento' };
+const AS_AGENDA_TIPO_TITLE_FALLBACK = { imersao: 'Immersiones', treinamento: 'Treinamento' };
+
+function serializeAcaoAgendavel(a) {
+  const tipo = AS_AGENDA_TYPE_TO_TIPO[a.type];
   return {
-    id: `imersao:${a.id}`,
-    tipo: 'imersao',
-    titulo: a.title || 'Immersione',
+    id: `${tipo}:${a.id}`,
+    tipo,
+    titulo: a.title || AS_AGENDA_TIPO_TITLE_FALLBACK[tipo],
     brand: a.brand,
     dataInicio: a.dataInicio,
     dataFim: a.dataFim || a.dataInicio,
+    // Rodada atual: pra tela da Agenda poder abrir o formulário de
+    // edição já com quem está apontado como responsável (ver
+    // routes/acoesSazonais.js -- campo `responsaveis`).
+    responsaveis: Array.isArray(a.responsaveis) ? a.responsaveis : [],
+    fluxo: a.fluxo || '',
     sourceId: a.id
   };
 }
@@ -86,8 +113,8 @@ router.get('/', requireAuth, (req, res) => {
     .forEach((c) => itens.push(serializeCaptacao(c)));
 
   db.get('acoesSazonaisActions').value()
-    .filter((a) => a.type === 'imersoes' && a.dataInicio)
-    .forEach((a) => itens.push(serializeImersao(a)));
+    .filter((a) => (a.type === 'imersoes' || a.type === 'treinamentos') && a.dataInicio)
+    .forEach((a) => itens.push(serializeAcaoAgendavel(a)));
 
   itens.sort((a, b) => String(a.dataInicio).localeCompare(String(b.dataInicio)));
   res.json({ itens });

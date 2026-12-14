@@ -8,6 +8,27 @@ const { requireAuth } = require('../middleware/auth');
 const { logAudit } = require('../utils/audit');
 const shareLinks = require('../utils/shareLinks');
 const budgetRouter = require('./budget');
+const { createSourceCascade } = require('../utils/scheduleDemandCascade');
+
+// Rodada atual, pedido da Raquel: "o mesmo vale para as imerssiones (deve
+// ter esse nome, atualize isso: Immersiones) e treinamentos (adicione
+// isso)... ter que apontar quem fará e gerar a demanda lá na aba
+// demanda." -- só os tipos 'imersoes' e 'treinamentos' ganham o campo
+// `responsaveis` (array de ids de usuário, várias pessoas, confirmado
+// com a Raquel: "pode ter várias pessoas, igual Captação") e a geração
+// automática de Demanda por pessoa apontada (ver
+// utils/scheduleDemandCascade.js -- função própria, não mexe em
+// utils/demandCascade.js usada pelos Agendamentos de redes sociais).
+const AS_AGENDA_DEMAND_TYPES = ['imersoes', 'treinamentos'];
+const asActionCascade = createSourceCascade('sourceAcoesSazonaisActionId');
+
+const AS_AGENDA_DEMAND_TYPE_LABEL = { imersoes: 'Immersiones', treinamentos: 'Treinamento' };
+function asActionDemandTitleAndDescription(action) {
+  const typeLabel = AS_AGENDA_DEMAND_TYPE_LABEL[action.type] || action.type;
+  const title = `${typeLabel}: ${action.title}${action.dataInicio ? ' · ' + action.dataInicio : ''}`;
+  const description = `Você foi apontado(a) como responsável por ${typeLabel.toLowerCase() === 'immersiones' ? 'uma immersiones' : 'um treinamento'} em Ações Sazonais.`;
+  return { title, description };
+}
 
 const router = express.Router();
 
@@ -298,6 +319,18 @@ function sanitizeAction(body, existing) {
           .filter(Boolean);
   }
 
+  // Rodada atual, pedido da Raquel: "ter que apontar quem fará" --
+  // diferente de `colaboradores` (texto livre, nunca referenciou usuário
+  // de verdade), `responsaveis` guarda IDs REAIS de usuário (só pros
+  // tipos 'imersoes'/'treinamentos', ver AS_AGENDA_DEMAND_TYPES acima) --
+  // é esse campo que gera a Demanda automática por pessoa (ver POST/PUT
+  // /actions abaixo).
+  if (body.responsaveis !== undefined) {
+    const ids = Array.isArray(body.responsaveis) ? body.responsaveis : (body.responsaveis ? [body.responsaveis] : []);
+    const users = db.get('users').value();
+    a.responsaveis = ids.filter((id) => users.some((u) => u.id === id));
+  }
+
   if (body.redesSociaisConteudo !== undefined) a.redesSociaisConteudo = !!body.redesSociaisConteudo;
   if (body.campanhaTrafego !== undefined) a.campanhaTrafego = !!body.campanhaTrafego;
 
@@ -487,10 +520,21 @@ router.post('/actions', requireAuth, requireAcoesSazonaisEdit, (req, res) => {
     if (fluxoRequiredFor(req.body.type) && !String(req.body.fluxo || '').trim()) {
       return res.status(400).json({ error: 'Escolha o fluxo do orçamento para esta ação.' });
     }
+    // Rodada atual, pedido explícito da Raquel: "ter que apontar quem
+    // fará" -- só pra Immersiones/Treinamentos (AS_AGENDA_DEMAND_TYPES).
+    if (AS_AGENDA_DEMAND_TYPES.includes(req.body.type)) {
+      const respIds = Array.isArray(req.body.responsaveis) ? req.body.responsaveis : (req.body.responsaveis ? [req.body.responsaveis] : []);
+      const users = db.get('users').value();
+      const respValidos = respIds.filter((id) => users.some((u) => u.id === id));
+      if (respValidos.length === 0) {
+        return res.status(400).json({ error: 'Marque quem fará essa ação -- é quem recebe a demanda automática.' });
+      }
+    }
 
     const base = sanitizeAction(req.body, {
       id: nanoid(),
       colaboradores: [],
+      responsaveis: [],
       valorInvestido: 0,
       pagamentoDinheiro: 0,
       pagamentoPermuta: 0,
@@ -545,6 +589,14 @@ router.post('/actions', requireAuth, requireAcoesSazonaisEdit, (req, res) => {
       entityLabel: base.title, action: 'create', details: `Tipo: ${base.type}`
     });
     syncActionToBudget(base);
+    // Rodada atual: Immersiones/Treinamentos geram 1 Demanda automática
+    // por pessoa apontada em `responsaveis` (ver AS_AGENDA_DEMAND_TYPES).
+    if (AS_AGENDA_DEMAND_TYPES.includes(base.type)) {
+      asActionCascade.createDemandCardsForNew(
+        base.id, base.responsaveis, asActionDemandTitleAndDescription(base),
+        { dueDate: base.dataInicio, brand: base.brand }, req
+      );
+    }
     res.status(201).json({ action: enrichAction(base) });
   } catch (e) {
     res.status(400).json({ error: e.message });
@@ -562,6 +614,14 @@ router.put('/actions/:id', requireAuth, requireAcoesSazonaisEdit, (req, res) => 
       return res.status(400).json({ error: 'Escolha o fluxo do orçamento para esta ação.' });
     }
 
+    // Guarda os responsáveis ANTES do assign() -- o lowdb acha e
+    // atualiza o mesmo objeto em memória que `existing` já aponta, igual
+    // ao mesmo cuidado já tomado em routes/socialPosts.js (PUT /:id) --
+    // precisa comparar "quem estava marcado antes" usando o array de
+    // ANTES de gravar por cima.
+    const previousResponsaveis = Array.isArray(existing.responsaveis) ? existing.responsaveis.slice() : [];
+    const wasAgendaDemandType = AS_AGENDA_DEMAND_TYPES.includes(existing.type);
+
     const updated = sanitizeAction(req.body, existing);
     updated.updatedAt = new Date().toISOString();
     updated.updatedBy = req.user.username;
@@ -572,6 +632,40 @@ router.put('/actions/:id', requireAuth, requireAcoesSazonaisEdit, (req, res) => 
       entityLabel: updated.title, action: 'update', details: 'Dados ou relatório atualizados'
     });
     syncActionToBudget(updated);
+
+    // Rodada atual: mesma "conversa" entre Ação e demandas-irmãs já usada
+    // pros Agendamentos de redes sociais (ver routes/socialPosts.js) --
+    // só vale pra Immersiones/Treinamentos. Se o tipo deixou de ser um
+    // desses dois nesta edição, não mexe nas demandas já criadas (fica
+    // como histórico -- não há pedido da Raquel pra arquivar nesse caso).
+    const isAgendaDemandType = AS_AGENDA_DEMAND_TYPES.includes(updated.type);
+    if (isAgendaDemandType) {
+      const newIds = (updated.responsaveis || []).filter((id) => !previousResponsaveis.includes(id));
+      asActionCascade.createDemandCardsForNew(
+        updated.id, newIds, asActionDemandTitleAndDescription(updated),
+        { dueDate: updated.dataInicio, brand: updated.brand }, req
+      );
+      const removedIds = previousResponsaveis.filter((id) => !(updated.responsaveis || []).includes(id));
+      asActionCascade.archiveForRemoved(updated.id, removedIds, req, 'Arquivada automaticamente: a pessoa foi removida da lista de responsáveis na ação de origem (Ações Sazonais).');
+      if (['title', 'dataInicio', 'brand', 'type'].some((k) => req.body[k] !== undefined)) {
+        asActionCascade.syncLinkedDemandas(updated.id, {
+          title: asActionDemandTitleAndDescription(updated).title,
+          description: asActionDemandTitleAndDescription(updated).description,
+          dueDate: updated.dataInicio || null,
+          brand: updated.brand || null,
+          brands: updated.brand ? [updated.brand] : []
+        }, req, null, 'Atualizada automaticamente: a ação de origem foi editada (título/data/marca/tipo) em Ações Sazonais.');
+      }
+    } else if (wasAgendaDemandType) {
+      // Deixou de ser Immersiones/Treinamentos nesta edição -- sem pedido
+      // explícito da Raquel pra arquivar automaticamente aqui; registra
+      // só no Histórico pra não passar batido caso precise revisar depois.
+      logAcoesSazonaisAudit({
+        user: req.user, brand: updated.brand, entityType: 'acoesSazonaisAction', entityId: updated.id,
+        entityLabel: updated.title, action: 'update',
+        details: 'Tipo alterado: deixou de ser Immersiones/Treinamentos -- demandas já geradas por responsável não foram arquivadas automaticamente.'
+      });
+    }
     res.json({ action: enrichAction(updated) });
   } catch (e) {
     res.status(400).json({ error: e.message });
@@ -586,6 +680,13 @@ router.delete('/actions/:id', requireAuth, requireAcoesSazonaisEdit, (req, res) 
     user: req.user, brand: existing.brand, entityType: 'acoesSazonaisAction', entityId: existing.id,
     entityLabel: existing.title, action: 'delete'
   });
+  // Rodada atual: excluir a Immersiones/Treinamentos arquiva (nunca
+  // exclui -- preserva histórico) as demandas que ela gerou por
+  // responsável, mesmo padrão já usado quando um Agendamento de redes
+  // sociais é excluído.
+  if (AS_AGENDA_DEMAND_TYPES.includes(existing.type)) {
+    asActionCascade.archiveAll(existing.id, req, 'Arquivada automaticamente: a ação de origem (Immersiones/Treinamentos) foi excluída em Ações Sazonais.');
+  }
   res.json({ ok: true });
 });
 

@@ -5935,7 +5935,22 @@
     `;
   }
 
-  function openBudgetForm(entry) {
+  // 174ª rodada: lista de influencers pro seletor opcional do formulário de
+  // lançamento (cacheada por marca -- o formulário sempre usa a marca
+  // atualmente selecionada na tela de Budget, currentBudgetBrand).
+  let budgetInfluencersByBrand = {};
+  async function loadBudgetInfluencersForBrand(brand) {
+    if (budgetInfluencersByBrand[brand]) return budgetInfluencersByBrand[brand];
+    try {
+      const data = await api('/api/influencers?brand=' + brand);
+      budgetInfluencersByBrand[brand] = data.influencers || [];
+    } catch (e) {
+      budgetInfluencersByBrand[brand] = [];
+    }
+    return budgetInfluencersByBrand[brand];
+  }
+
+  async function openBudgetForm(entry) {
     // 96ª rodada: clicar numa célula VAZIA da tabela pivotada (Planejado/
     // Realizado) passa um "entry" fake só pra pré-preencher fluxo/
     // fornecedor/título/mês (sem id nenhum) -- título/ação têm que
@@ -5955,6 +5970,13 @@
     $('#budgetFormQuantidade').value = entry && entry.quantidade !== null && entry.quantidade !== undefined ? entry.quantidade : '';
     $('#budgetFormRecorrente').checked = !!(entry && entry.recorrente);
     $('#budgetFormNotes').value = entry ? entry.notes || '' : '';
+    // 174ª rodada: seletor opcional de Influencer -- só esta marca, com
+    // "— nenhum —" sempre disponível, e já marcado quando o lançamento
+    // já está vinculado a um influencer (sourceInfluencerId).
+    const influencers = await loadBudgetInfluencersForBrand(currentBudgetBrand);
+    const sel = $('#budgetFormInfluencerId');
+    sel.innerHTML = '<option value="">— nenhum —</option>' + influencers.map((inf) => `<option value="${inf.id}">${escapeHtml(inf.name)}</option>`).join('');
+    sel.value = (entry && entry.sourceInfluencerId) || '';
     $('#budgetFormError').hidden = true;
     $('#budgetFormWrap').hidden = false;
   }
@@ -6013,6 +6035,7 @@
       tituloCompra: $('#budgetFormTitulo').value.trim(),
       quantidade: $('#budgetFormQuantidade').value,
       recorrente: $('#budgetFormRecorrente').checked,
+      influencerId: $('#budgetFormInfluencerId').value || '',
       notes: $('#budgetFormNotes').value.trim()
     };
     try {
@@ -10769,7 +10792,7 @@
   // exportar e também pra buscar (ex.: "Caneta Metálica (x3), Copo
   // Térmico (x2)").
   function retiradaItemsLabel(r) {
-    return (r.items || []).map((it) => `${it.item} (x${it.quantidade})`).join(', ');
+    return (r.items || []).map((it) => `${it.item}${it.praca ? ' [' + it.praca + ']' : ''} (x${it.quantidade})`).join(', ');
   }
 
   function retiradaMatchesFilters(r) {
@@ -10834,13 +10857,13 @@
   };
 
   $('#retiradasExportExcelBtn').onclick = () => {
-    const headers = ['Data', 'Marca', 'Produto', 'Quantidade', 'Quem retirou', 'Motivo'];
+    const headers = ['Data', 'Marca', 'Produto', 'Praça', 'Quantidade', 'Quem retirou', 'Motivo'];
     // Uma linha por ITEM (não por retirada) -- fica mais fácil de somar/
     // filtrar por produto numa planilha depois de exportado.
     const rows = [];
     getFilteredRetiradas().forEach((r) => {
       (r.items || []).forEach((it) => {
-        rows.push([fmtDate(r.date), BRAND_LABEL[retiradasBrand] || retiradasBrand, it.item, it.quantidade, r.withdrawnByName || '', r.motivo || '']);
+        rows.push([fmtDate(r.date), BRAND_LABEL[retiradasBrand] || retiradasBrand, it.item, it.praca || '', it.quantidade, r.withdrawnByName || '', r.motivo || '']);
       });
     });
     exportRowsToExcel(`Papoi - Retiradas Internas - ${retiradasBrand}.xlsx`, 'Retiradas Internas', headers, rows);
@@ -10862,7 +10885,7 @@
     retiradaPendingItems.forEach((it, idx) => {
       const row = document.createElement('div');
       row.className = 'retirada-item-row';
-      row.innerHTML = `<span>${escapeHtml(it.item)} — quantidade: ${it.quantidade}</span>`;
+      row.innerHTML = `<span>${escapeHtml(it.item)} — quantidade: ${it.quantidade} — praça: ${it.praca}</span>`;
       const removeBtn = document.createElement('button');
       removeBtn.type = 'button';
       removeBtn.className = 'retirada-item-row-remove';
@@ -10885,6 +10908,7 @@
     $('#retiradaFormNovoProdutoNome').value = '';
     $('#retiradaFormNovoProdutoGrupo').value = '';
     $('#retiradaFormQuantidade').value = '1';
+    $('#retiradaFormItemPraca').value = '';
     $('#retiradaFormMotivo').value = '';
     $('#retiradaFormError').hidden = true;
     retiradaPendingItems = [];
@@ -10904,7 +10928,8 @@
     const produtoSelect = $('#retiradaFormProdutoSelect').value;
     const isNovo = produtoSelect === '__novo__';
     const quantidade = Number($('#retiradaFormQuantidade').value);
-    const entry = { quantidade };
+    const praca = $('#retiradaFormItemPraca').value;
+    const entry = { quantidade, praca };
     if (isNovo) {
       entry.item = $('#retiradaFormNovoProdutoNome').value.trim();
       entry.group = $('#retiradaFormNovoProdutoGrupo').value.trim();
@@ -10923,6 +10948,11 @@
       $('#retiradaFormError').hidden = false;
       return;
     }
+    if (!praca) {
+      $('#retiradaFormError').textContent = 'Escolha a praça (PR, SP ou PE) de onde o item saiu.';
+      $('#retiradaFormError').hidden = false;
+      return;
+    }
     $('#retiradaFormError').hidden = true;
     retiradaPendingItems.push(entry);
     renderRetiradaPendingItems();
@@ -10931,6 +10961,7 @@
     $('#retiradaFormNovoProdutoNome').value = '';
     $('#retiradaFormNovoProdutoGrupo').value = '';
     $('#retiradaFormQuantidade').value = '1';
+    $('#retiradaFormItemPraca').value = '';
   };
 
   $('#retiradaFormSave').onclick = async () => {

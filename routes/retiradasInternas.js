@@ -83,6 +83,16 @@ function validBrand(brand) {
   return BRANDS.includes(brand) ? brand : null;
 }
 
+// 174ª rodada, pedido da Raquel: "em brindes- retiradas internas- deixe
+// obrigatório colocar a praça" -- mesmas 3 praças já usadas no Registro de
+// Saídas (ver PRACAS em routes/brindes.js, 173ª rodada). Aqui é só pra
+// REGISTRO (de onde o item fisicamente saiu) -- Retiradas Internas
+// continua NUNCA descontando do estoque (decisão de sempre, reconfirmada),
+// então a praça não entra em nenhuma conta de estoque, só fica salva no
+// item pra consulta/histórico. Registros de antes desta rodada não têm
+// esse campo -- ficam como estão, sem precisar editar.
+const PRACAS = ['PR', 'SP', 'PE'];
+
 function toQuantidade(value) {
   const n = Number(value);
   if (!Number.isFinite(n) || n < 1) return null;
@@ -129,7 +139,7 @@ function resolveItemsCatalog(items, brand) {
       db.get('brindesCatalog').push(newItem).write();
       catalogItemId = newItem.id;
     }
-    return { catalogItemId, item: it.item.trim(), quantidade: it.quantidade };
+    return { catalogItemId, item: it.item.trim(), quantidade: it.quantidade, praca: it.praca };
   });
 }
 
@@ -146,7 +156,9 @@ function validateItems(rawItems) {
     if (!item) return { error: 'Escolha ou cadastre o produto de cada item retirado.' };
     const quantidade = toQuantidade(raw && raw.quantidade);
     if (!quantidade) return { error: `Informe a quantidade retirada de "${item}" (mínimo 1).` };
-    items.push({ catalogItemId: (raw && raw.catalogItemId) || null, item, group: raw && raw.group, quantidade });
+    const praca = raw && raw.praca;
+    if (!PRACAS.includes(praca)) return { error: `Escolha a praça (PR, SP ou PE) de "${item}".` };
+    items.push({ catalogItemId: (raw && raw.catalogItemId) || null, item, group: raw && raw.group, quantidade, praca });
   }
   return { items };
 }

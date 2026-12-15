@@ -2180,6 +2180,8 @@
             </div>
           </div>
           <label class="budget-recorrente-label"><input id="budgetFormRecorrente" type="checkbox"> 🔁 Recorrente (repete todo ano — pode ser puxado automaticamente pro ano seguinte)</label>
+          <label>Influencer <span class="muted" style="font-weight:400;">(opcional — vincula este lançamento a uma parcela de pagamento na ficha do influencer)</span></label>
+          <select id="budgetFormInfluencerId"><option value="">— nenhum —</option></select>
           <label>Observações</label>
           <input id="budgetFormNotes" type="text">
           <div id="budgetFormError" class="error" hidden></div>
@@ -2946,6 +2948,17 @@
           <div class="form-row">
             <div><label>Produto</label><select id="retiradaFormProdutoSelect"></select></div>
             <div><label>Quantidade</label><input id="retiradaFormQuantidade" type="number" min="1" step="1" placeholder="1"></div>
+          </div>
+          <div class="form-row">
+            <div>
+              <label>Praça <span class="muted" style="font-weight:400;">(de onde saiu)</span></label>
+              <select id="retiradaFormItemPraca">
+                <option value="">Escolha...</option>
+                <option value="PR">PR</option>
+                <option value="SP">SP</option>
+                <option value="PE">PE</option>
+              </select>
+            </div>
           </div>
           <div class="form-row" id="retiradaFormNovoProdutoRow" hidden>
             <div><label>Nome do novo produto</label><input id="retiradaFormNovoProdutoNome" type="text" placeholder="Ex.: Garrafa de vinho tinto reserva"></div>

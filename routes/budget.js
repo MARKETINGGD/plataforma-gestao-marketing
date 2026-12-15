@@ -169,12 +169,14 @@ router.delete('/public-link', requireAuth, requireBudgetEdit, (req, res) => {
 });
 
 router.post('/', requireAuth, requireBudgetEdit, (req, res) => {
-  const { brand, category, year, month, planejado, realizado, notes, fornecedor, tituloCompra, quantidade, recorrente, influencerId } = req.body || {};
+  const { brand, category, year, month, planejado, realizado, notes, fornecedor, tituloCompra, quantidade, recorrente, influencerId, feiraId } = req.body || {};
   if (!brand || !category || !year || !month) {
     return res.status(400).json({ error: 'Preencha marca, categoria, ano e mês.' });
   }
   const linkCheck = validateInfluencerLink(influencerId, brand);
   if (linkCheck.error) return res.status(400).json({ error: linkCheck.error });
+  const feiraLinkCheck = validateFeiraLink(feiraId, brand);
+  if (feiraLinkCheck.error) return res.status(400).json({ error: feiraLinkCheck.error });
   // Proteção simples contra duplo clique / reenvio de rede: se já existe um
   // lançamento IDÊNTICO (mesma marca, categoria, ano, mês, título e valores
   // de planejado/realizado) criado há poucos segundos, rejeita em vez de
@@ -232,6 +234,10 @@ router.post('/', requireAuth, requireBudgetEdit, (req, res) => {
   // 174ª rodada: vincular a um influencer, se escolhido no formulário.
   if (linkCheck.influencer) {
     linkBudgetEntryToInfluencer(entry, linkCheck.influencer);
+  }
+  // 175ª rodada: vincular a uma feira, se escolhida no formulário.
+  if (feiraLinkCheck.feira) {
+    linkBudgetEntryToFeira(entry, feiraLinkCheck.feira);
   }
   res.json({ entry: db.get('budgetEntries').find({ id: entry.id }).value() });
 });
@@ -419,12 +425,79 @@ function syncBudgetEntryBackToFeiraItem(existing, updates) {
   db.get('feiras').find({ id: feira.id }).assign({ itens: novosItens, updatedAt: new Date().toISOString() }).write();
 }
 
+// 175ª rodada, pedido da Raquel: "por que faz todo sentido o que é
+// lançado no budget de feiras, ir em feiras tbm" -- mesma ideia do
+// vínculo com Influencer logo acima, agora pra Feiras: um lançamento do
+// Budget que NUNCA veio de uma feira (criado direto aqui, sem
+// sourceFeiraId/sourceFeiraItemId -- é o caso típico de um gasto da
+// feira lançado manualmente antes de existir item cadastrado nela, como
+// aconteceu com "Buffet"/"Hotel" da ExpoRevestir 2027) agora pode ser
+// vinculado a uma feira já existente: cria um ITEM novo dentro dela (nome
+// = título da compra, fornecedor, quantidade, valor no mês certo), e
+// aponta esse mesmo lançamento como a origem dele (`budgetEntryIds:
+// [entry.id]`) -- NUNCA cria um segundo lançamento no Budget (diferente
+// de criar o item direto na tela de Feiras, que dispara
+// syncItemToBudget e geraria um lançamento novo, duplicando o valor).
+// Dali em diante, esse lançamento passa a contar como "vindo de uma
+// feira" pra tudo -- inclusive syncBudgetEntryBackToFeiraItem acima, que
+// já sabe refletir edições de planejado/fornecedor/título/quantidade de
+// volta pro item, sem precisar de nenhuma mudança nele.
+function validateFeiraLink(feiraId, brand) {
+  if (!feiraId) return { feira: null };
+  const feira = db.get('feiras').find({ id: feiraId }).value();
+  if (!feira) return { error: 'Feira não encontrada.' };
+  if (feira.brand !== brand) return { error: 'Essa feira é de outra marca.' };
+  return { feira };
+}
+function linkBudgetEntryToFeira(entry, feira) {
+  const monthIdx = Number(entry.month) - 1;
+  const valores = new Array(12).fill(null);
+  const valor = entry.planejado !== null && entry.planejado !== undefined
+    ? Number(entry.planejado)
+    : (entry.realizado !== null && entry.realizado !== undefined ? Number(entry.realizado) : null);
+  if (monthIdx >= 0 && monthIdx <= 11) valores[monthIdx] = valor;
+  const valoresAno = new Array(12).fill(null);
+  const anoPadrao = feira.anoOrcamento || feira.ano;
+  if (monthIdx >= 0 && monthIdx <= 11 && entry.year && Number(entry.year) !== Number(anoPadrao)) {
+    valoresAno[monthIdx] = Number(entry.year);
+  }
+  const item = {
+    id: nanoid(),
+    origem: 'manual',
+    budgetEntryIds: [entry.id],
+    nome: entry.tituloCompra || entry.category || '',
+    quantidade: entry.quantidade !== null && entry.quantidade !== undefined ? entry.quantidade : null,
+    fornecedor: entry.fornecedor || '',
+    observacoes: '',
+    anoOrcamento: null,
+    valores,
+    valoresAno,
+    total: valores.reduce((s, v) => s + (v || 0), 0)
+  };
+  const itens = (feira.itens || []).concat([item]);
+  db.get('feiras').find({ id: feira.id }).assign({ itens, updatedAt: new Date().toISOString() }).write();
+  db.get('budgetEntries').find({ id: entry.id }).assign({ sourceFeiraId: feira.id, sourceFeiraItemId: item.id }).write();
+}
+function unlinkBudgetEntryFromFeiraItem(existing) {
+  if (!existing.sourceFeiraId || !existing.sourceFeiraItemId) return;
+  const feira = db.get('feiras').find({ id: existing.sourceFeiraId }).value();
+  if (feira) {
+    const itens = (feira.itens || []).map((it) => (
+      it.id === existing.sourceFeiraItemId ? Object.assign({}, it, { budgetEntryIds: (it.budgetEntryIds || []).filter((id) => id !== existing.id) }) : it
+    ));
+    db.get('feiras').find({ id: feira.id }).assign({ itens, updatedAt: new Date().toISOString() }).write();
+  }
+  db.get('budgetEntries').find({ id: existing.id }).assign({ sourceFeiraId: null, sourceFeiraItemId: null }).write();
+}
+
 router.put('/:id', requireAuth, requireBudgetEdit, (req, res) => {
   const existing = db.get('budgetEntries').find({ id: req.params.id }).value();
   if (!existing) return res.status(404).json({ error: 'Lançamento não encontrado.' });
-  const { brand, category, year, month, planejado, realizado, notes, fornecedor, tituloCompra, quantidade, recorrente, influencerId } = req.body || {};
+  const { brand, category, year, month, planejado, realizado, notes, fornecedor, tituloCompra, quantidade, recorrente, influencerId, feiraId } = req.body || {};
   const linkCheck = influencerId !== undefined ? validateInfluencerLink(influencerId, brand !== undefined ? brand : existing.brand) : {};
   if (linkCheck.error) return res.status(400).json({ error: linkCheck.error });
+  const feiraLinkCheck = feiraId !== undefined ? validateFeiraLink(feiraId, brand !== undefined ? brand : existing.brand) : {};
+  if (feiraLinkCheck.error) return res.status(400).json({ error: feiraLinkCheck.error });
   const updates = {
     updatedAt: new Date().toISOString(),
     updatedBy: req.user.name,
@@ -464,6 +537,20 @@ router.put('/:id', requireAuth, requireBudgetEdit, (req, res) => {
   } else if (existing.sourceInfluencerId) {
     syncBudgetEntryBackToInfluencerParcela(existing, updates);
   }
+  // 175ª rodada: vínculo com Feira -- trocar/remover a feira escolhida cria/
+  // realoca/remove o vínculo; se o vínculo não mudou (ou nem foi mexido
+  // nesta edição) e o lançamento já tinha vínculo, syncBudgetEntryBackToFeiraItem
+  // acima já cuidou de refletir a edição no item.
+  if (feiraId !== undefined) {
+    const currentFeiraId = existing.sourceFeiraId || null;
+    const newFeiraId = feiraId || null;
+    if (newFeiraId !== currentFeiraId) {
+      if (currentFeiraId) unlinkBudgetEntryFromFeiraItem(existing);
+      if (newFeiraId && feiraLinkCheck.feira) {
+        linkBudgetEntryToFeira(Object.assign({}, existing, updates), feiraLinkCheck.feira);
+      }
+    }
+  }
   res.json({ entry: db.get('budgetEntries').find({ id: req.params.id }).value() });
 });
 
@@ -482,6 +569,13 @@ router.delete('/:id', requireAuth, requireBudgetEdit, (req, res) => {
       ));
       db.get('influencers').find({ id: inf.id }).assign({ parcelas }).write();
     }
+  }
+  // 175ª rodada: mesma lógica pra Feira -- excluir o lançamento nunca apaga
+  // o item dela, só tira a referência a este lançamento (evita também
+  // deixar `budgetEntryIds` do item apontando pra um lançamento que já não
+  // existe mais).
+  if (existing.sourceFeiraId && existing.sourceFeiraItemId) {
+    unlinkBudgetEntryFromFeiraItem(existing);
   }
   db.get('budgetEntries').remove({ id: req.params.id }).write();
   logAudit({ user: req.user, entityType: 'budgetEntry', entityId: existing.id, entityLabel: `${existing.brand} · ${existing.category} · ${existing.month}/${existing.year}`, action: 'delete' });

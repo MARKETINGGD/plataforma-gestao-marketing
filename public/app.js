@@ -5949,6 +5949,19 @@
     }
     return budgetInfluencersByBrand[brand];
   }
+  // 175ª rodada: mesma ideia acima, agora pra Feiras (seletor opcional de
+  // vínculo com um item dela).
+  let budgetFeirasByBrand = {};
+  async function loadBudgetFeirasForBrand(brand) {
+    if (budgetFeirasByBrand[brand]) return budgetFeirasByBrand[brand];
+    try {
+      const data = await api('/api/feiras?brand=' + brand);
+      budgetFeirasByBrand[brand] = data.feiras || [];
+    } catch (e) {
+      budgetFeirasByBrand[brand] = [];
+    }
+    return budgetFeirasByBrand[brand];
+  }
 
   async function openBudgetForm(entry) {
     // 96ª rodada: clicar numa célula VAZIA da tabela pivotada (Planejado/
@@ -5977,6 +5990,11 @@
     const sel = $('#budgetFormInfluencerId');
     sel.innerHTML = '<option value="">— nenhum —</option>' + influencers.map((inf) => `<option value="${inf.id}">${escapeHtml(inf.name)}</option>`).join('');
     sel.value = (entry && entry.sourceInfluencerId) || '';
+    // 175ª rodada: mesma coisa pra Feira.
+    const feiras = await loadBudgetFeirasForBrand(currentBudgetBrand);
+    const selFeira = $('#budgetFormFeiraId');
+    selFeira.innerHTML = '<option value="">— nenhuma —</option>' + feiras.map((f) => `<option value="${f.id}">${escapeHtml(f.nome)} ${f.ano}</option>`).join('');
+    selFeira.value = (entry && entry.sourceFeiraId) || '';
     $('#budgetFormError').hidden = true;
     $('#budgetFormWrap').hidden = false;
   }
@@ -6036,6 +6054,7 @@
       quantidade: $('#budgetFormQuantidade').value,
       recorrente: $('#budgetFormRecorrente').checked,
       influencerId: $('#budgetFormInfluencerId').value || '',
+      feiraId: $('#budgetFormFeiraId').value || '',
       notes: $('#budgetFormNotes').value.trim()
     };
     try {

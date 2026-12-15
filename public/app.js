@@ -14350,7 +14350,7 @@
     }
     const sorted = [...expositoresLancamentosCache].sort((a, b) => (b.year - a.year) || (b.month - a.month));
     wrap.innerHTML = '<table class="data-table"><thead><tr><th>Mês</th><th>Unidades</th><th>Valor (R$)</th><th>Lançado por</th><th></th></tr></thead><tbody>' +
-      sorted.map((l) => `<tr><td>${MONTHS_FULL[l.month - 1]}/${l.year}</td><td>${l.totalUnidades}</td><td>${fmtMoney(l.totalValor)}</td><td>${escapeHtml(l.updatedBy || '—')}</td><td><button class="btn-link danger no-print" data-del-expositores-lancamento="${l.id}">Excluir</button></td></tr>`).join('') +
+      sorted.map((l) => `<tr><td>${MONTHS_FULL[l.month - 1]}/${l.year}</td><td>${l.totalUnidades}</td><td>${fmtMoney(l.totalValor)}</td><td>${escapeHtml(l.updatedBy || '—')}</td><td><button class="btn-link no-print" data-edit-expositores-lancamento="${l.id}">Editar</button> <button class="btn-link danger no-print" data-del-expositores-lancamento="${l.id}">Excluir</button></td></tr>`).join('') +
       '</tbody></table>';
     // 144ª rodada, pedido da Raquel: "na aba de lançamento mensal no
     // budget, deve ter a opção de excluir o lançamento total mensal
@@ -14365,7 +14365,45 @@
         } catch (e) { alert(e.message); }
       };
     });
+    // 173ª rodada, pedido da Raquel: "deixe além da opção de excluir a
+    // opção de editar o mês lançado" -- edita mês/ano/unidades/valor do
+    // lançamento já salvo (ver openExpositoresLancamentoEditForm abaixo).
+    $all('[data-edit-expositores-lancamento]').forEach((b) => {
+      b.onclick = () => {
+        const launch = expositoresLancamentosCache.find((l) => l.id === b.dataset.editExpositoresLancamento);
+        if (launch) openExpositoresLancamentoEditForm(launch);
+      };
+    });
   }
+
+  let editingExpositoresLancamentoId = null;
+  fillMonthSelect($('#expositoresLancamentoEditMes'));
+  function openExpositoresLancamentoEditForm(launch) {
+    editingExpositoresLancamentoId = launch.id;
+    $('#expositoresLancamentoEditMes').value = launch.month;
+    $('#expositoresLancamentoEditAno').value = launch.year;
+    $('#expositoresLancamentoEditUnidades').value = launch.totalUnidades;
+    $('#expositoresLancamentoEditValor').value = launch.totalValor;
+    $('#expositoresLancamentoEditError').hidden = true;
+    $('#expositoresLancamentoEditFormWrap').hidden = false;
+  }
+  $('#expositoresLancamentoEditCancel').onclick = () => { $('#expositoresLancamentoEditFormWrap').hidden = true; };
+  $('#expositoresLancamentoEditSave').onclick = async () => {
+    const payload = {
+      month: Number($('#expositoresLancamentoEditMes').value),
+      year: Number($('#expositoresLancamentoEditAno').value),
+      totalUnidades: $('#expositoresLancamentoEditUnidades').value,
+      totalValor: $('#expositoresLancamentoEditValor').value
+    };
+    try {
+      await api('/api/expositores/lancamentos-mensais/' + editingExpositoresLancamentoId, { method: 'PUT', body: JSON.stringify(payload) });
+      $('#expositoresLancamentoEditFormWrap').hidden = true;
+      await loadExpositoresLancamentosHistorico();
+    } catch (e) {
+      $('#expositoresLancamentoEditError').textContent = e.message;
+      $('#expositoresLancamentoEditError').hidden = false;
+    }
+  };
   $('#expositoresLancamentoBtn').onclick = async () => {
     const mes = Number($('#expositoresLancamentoMes').value);
     const ano = Number($('#expositoresLancamentoAno').value);

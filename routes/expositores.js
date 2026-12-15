@@ -419,6 +419,54 @@ router.delete('/lancamentos-mensais/:id', requireAuth, requireExpositoresEdit, (
   res.json({ ok: true });
 });
 
+// 173ª rodada, pedido da Raquel: "deixe além da opção de excluir a opção
+// de editar o mês lançado" -- diferente de POST /lancar (que SEMPRE pega o
+// total ATUAL da tabela de Controle de Expositores daquela marca), aqui
+// ela corrige diretamente os números já salvos de um lançamento histórico
+// (unidades/valor), e também o mês/ano se precisar corrigir um lançamento
+// arquivado no mês errado -- sem depender do que a tabela mostra HOJE, que
+// pode já ter mudado desde que aquele mês foi lançado. O budgetEntry
+// gerado por esse lançamento (se ainda existir) é atualizado junto, nunca
+// recriado, pra manter o mesmo histórico/auditoria dele.
+router.put('/lancamentos-mensais/:id', requireAuth, requireExpositoresEdit, (req, res) => {
+  const existing = db.get('expositoresLancamentosMensais').find({ id: req.params.id }).value();
+  if (!existing) return res.status(404).json({ error: 'Lançamento não encontrado.' });
+  const b = req.body || {};
+  const y = b.year !== undefined ? Number(b.year) : existing.year;
+  const m = b.month !== undefined ? Number(b.month) : existing.month;
+  if (!y || !m || m < 1 || m > 12) return res.status(400).json({ error: 'Escolha o mês e o ano.' });
+  const totalUnidades = b.totalUnidades !== undefined ? Number(b.totalUnidades) : existing.totalUnidades;
+  const totalValor = b.totalValor !== undefined ? Number(b.totalValor) : existing.totalValor;
+  if (!Number.isFinite(totalUnidades) || totalUnidades < 0) return res.status(400).json({ error: 'Informe as unidades (um número válido, maior ou igual a zero).' });
+  if (!Number.isFinite(totalValor) || totalValor < 0) return res.status(400).json({ error: 'Informe o valor em R$ (um número válido, maior ou igual a zero).' });
+  // Só 1 lançamento por marca/mês/ano (mesma regra de sempre, ver POST
+  // /lancar acima) -- se a edição está MUDANDO o mês/ano pra um que já
+  // tem lançamento (de outro registro), recusa em vez de criar um
+  // conflito/duplicata.
+  if (y !== existing.year || m !== existing.month) {
+    const clash = db.get('expositoresLancamentosMensais').find({ brand: existing.brand, year: y, month: m }).value();
+    if (clash && clash.id !== existing.id) {
+      return res.status(400).json({ error: `Já existe um lançamento de ${BRAND_LABEL_PT[existing.brand]} em ${m}/${y}. Exclua ou edite aquele em vez deste.` });
+    }
+  }
+  const now = new Date().toISOString();
+  const launchUpdates = { year: y, month: m, totalUnidades, totalValor, updatedAt: now, updatedBy: req.user.name, updatedById: req.user.id };
+  db.get('expositoresLancamentosMensais').find({ id: existing.id }).assign(launchUpdates).write();
+  if (existing.budgetEntryId) {
+    db.get('budgetEntries').find({ id: existing.budgetEntryId }).assign({
+      year: y,
+      month: m,
+      realizado: totalValor,
+      quantidade: totalUnidades,
+      updatedAt: now,
+      updatedBy: req.user.name,
+      updatedById: req.user.id
+    }).write();
+  }
+  logAudit({ user: req.user, entityType: 'expositoresLancamentoMensal', entityId: existing.id, entityLabel: `${BRAND_LABEL_PT[existing.brand]} · ${m}/${y}`, action: 'update' });
+  res.json({ item: Object.assign({}, db.get('expositoresLancamentosMensais').find({ id: existing.id }).value(), { updatedBy: req.user.name }) });
+});
+
 // ---------- Catálogo (68ª rodada, pedido da Raquel: "adicione no sub
 // menu expositores- Catálogo... separe por marcas... a opção de colocar
 // o arquivo do catálogo atualizado de cada marca") -- mesmo módulo

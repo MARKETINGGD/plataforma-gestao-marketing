@@ -3928,6 +3928,38 @@
           </div>
           <p id="expositoresLancamentoMsg" class="muted" hidden></p>
           <div id="expositoresLancamentoHistorico" style="margin-top:12px;"></div>
+          <!-- 173ª rodada, pedido da Raquel: "deixe além da opção de excluir
+               a opção de editar o mês lançado" -- edita o lançamento
+               histórico direto (mês/ano/unidades/valor), sem precisar
+               excluir e relançar (que pegaria o total ATUAL da tabela, não
+               necessariamente o valor que ela quer registrar pra aquele
+               mês). -->
+          <div id="expositoresLancamentoEditFormWrap" class="form-card" hidden style="margin-top:12px;">
+            <h3 style="margin-top:0;">Editar lançamento mensal</h3>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+              <div>
+                <label style="display:block;font-size:13px;color:var(--muted);margin-bottom:4px;">Mês</label>
+                <select id="expositoresLancamentoEditMes"></select>
+              </div>
+              <div>
+                <label style="display:block;font-size:13px;color:var(--muted);margin-bottom:4px;">Ano</label>
+                <input type="number" id="expositoresLancamentoEditAno" style="width:100px;padding:8px;border:1px solid var(--border);border-radius:8px;">
+              </div>
+              <div>
+                <label style="display:block;font-size:13px;color:var(--muted);margin-bottom:4px;">Unidades</label>
+                <input type="number" step="1" id="expositoresLancamentoEditUnidades" style="width:100px;padding:8px;border:1px solid var(--border);border-radius:8px;">
+              </div>
+              <div>
+                <label style="display:block;font-size:13px;color:var(--muted);margin-bottom:4px;">Valor (R$)</label>
+                <input type="number" step="0.01" id="expositoresLancamentoEditValor" style="width:140px;padding:8px;border:1px solid var(--border);border-radius:8px;">
+              </div>
+            </div>
+            <div id="expositoresLancamentoEditError" class="error" hidden style="margin-top:8px;"></div>
+            <div class="form-actions">
+              <button id="expositoresLancamentoEditSave" class="btn-primary">Salvar</button>
+              <button id="expositoresLancamentoEditCancel" class="btn-secondary">Cancelar</button>
+            </div>
+          </div>
         </div>
 
         <div id="expositorEstoqueFormWrap" class="form-card form-card-wide" hidden>

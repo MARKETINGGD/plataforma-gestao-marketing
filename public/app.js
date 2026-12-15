@@ -1692,7 +1692,7 @@
   // saída NOVA (lista de itens + quantidade, igual ao formulário de
   // dentro da Papoi), em vez de editar um número já existente.
   function brindesSaidasShareItemsLabel(r) {
-    return (r.items || []).map((it) => `${it.item} (x${it.quantidade})`).join(', ');
+    return (r.items || []).map((it) => `${it.item}${it.praca ? ' [' + it.praca + ']' : ''} (x${it.quantidade})`).join(', ');
   }
   function renderBrindesSaidasShareContent(data, shareToken) {
     const rows = (data.items || []).map((r) => [fmtDate(r.date), r.representante || '', r.cliente || '', escapeHtml(brindesSaidasShareItemsLabel(r)), r.motivo || '']);
@@ -1700,7 +1700,7 @@
     if (data.mode !== 'edicao') return tableHtml;
     const catalogItems = (data.catalogItems || []).slice().sort((a, b) => (a.item || '').localeCompare(b.item || ''));
     const itemOptions = catalogItems.length
-      ? catalogItems.map((it) => `<option value="${it.id}">${escapeHtml(it.item)}${it.group ? ' — ' + escapeHtml(it.group) : ''}</option>`).join('')
+      ? catalogItems.map((it) => `<option value="${it.id}">${escapeHtml(it.item)}${it.group ? ' — ' + escapeHtml(it.group) : ''} (PR: ${it.estoquePR} / SP: ${it.estoqueSP} / PE: ${it.estoquePE})</option>`).join('')
       : '<option value="">Nenhum item cadastrado nessa marca ainda</option>';
     setTimeout(() => wireBrindesSaidasShareForm(data, shareToken), 0);
     return `
@@ -1721,6 +1721,7 @@
         <div class="form-row">
           <div><label>Item</label><select id="sharePublicSaidasItemSelect">${itemOptions}</select></div>
           <div><label>Quantidade</label><input type="number" min="1" step="1" id="sharePublicSaidasQuantidade" value="1"></div>
+          <div><label>Praça</label><select id="sharePublicSaidasPraca"><option value="">Selecione...</option><option value="PR">PR</option><option value="SP">SP</option><option value="PE">PE</option></select></div>
         </div>
         <button type="button" class="btn-secondary" id="sharePublicSaidasAddItemBtn">+ Adicionar item à lista</button>
         <div style="margin-top:12px;"><label>Motivo</label><input type="text" id="sharePublicSaidasMotivo"></div>
@@ -1742,7 +1743,7 @@
       pendingItems.forEach((it, idx) => {
         const row = document.createElement('div');
         row.className = 'retirada-item-row';
-        row.innerHTML = `<span>${escapeHtml(it.item)} — quantidade: ${it.quantidade}</span>`;
+        row.innerHTML = `<span>${escapeHtml(it.item)} — quantidade: ${it.quantidade} — praça: ${escapeHtml(it.praca)}</span>`;
         const removeBtn = document.createElement('button');
         removeBtn.type = 'button';
         removeBtn.className = 'retirada-item-row-remove';
@@ -1757,13 +1758,16 @@
       const catalogItemId = $('#sharePublicSaidasItemSelect').value;
       const catalogItem = catalogItems.find((it) => it.id === catalogItemId);
       const quantidade = Number($('#sharePublicSaidasQuantidade').value);
+      const praca = $('#sharePublicSaidasPraca').value;
       const errEl = $('#sharePublicSaidasError');
       if (!catalogItem) { errEl.textContent = 'Escolha o item da saída.'; errEl.hidden = false; return; }
       if (!quantidade || quantidade < 1) { errEl.textContent = 'Informe a quantidade do item (mínimo 1).'; errEl.hidden = false; return; }
+      if (!praca) { errEl.textContent = 'Escolha de qual praça (PR, SP ou PE) esse item está saindo.'; errEl.hidden = false; return; }
       errEl.hidden = true;
-      pendingItems.push({ catalogItemId, item: catalogItem.item, quantidade });
+      pendingItems.push({ catalogItemId, item: catalogItem.item, quantidade, praca });
       renderPending();
       $('#sharePublicSaidasQuantidade').value = '1';
+      $('#sharePublicSaidasPraca').value = '';
     };
     $('#sharePublicSaidasSaveBtn').onclick = async () => {
       const errEl = $('#sharePublicSaidasError');
@@ -10040,7 +10044,7 @@
   // Texto com todos os itens de uma saída, pra mostrar na tabela (mesma
   // ideia de retiradaItemsLabel, usada em Retiradas Internas).
   function logItemsLabel(r) {
-    return (r.items || []).map((it) => `${it.item} (x${it.quantidade})`).join(', ');
+    return (r.items || []).map((it) => `${it.item}${it.praca ? ' [' + it.praca + ']' : ''} (x${it.quantidade})`).join(', ');
   }
 
   // 96ª rodada: uma saída pode ter itens de mais de uma marca agora --
@@ -10181,10 +10185,14 @@
   // do catálogo descontar, já que a saída passou a descontar do estoque
   // automaticamente (ver routes/brindes.js). `brindesCatalog` já vem
   // carregado com os itens das duas marcas (loadBrindes).
+  // 173ª rodada: a lista agora mostra o estoque DE CADA PRAÇA (não só o
+  // total), porque a praça passou a ser obrigatória pra saber de onde vai
+  // sair -- sem isso ela teria que abrir o Catálogo em outra aba só pra
+  // saber se tem saldo em PR/SP/PE antes de escolher.
   function brindeLogItemOptionsHTML(brand) {
     const items = brindesCatalog.filter((it) => it.brand === brand).slice().sort((a, b) => (a.item || '').localeCompare(b.item || ''));
     if (items.length === 0) return '<option value="">Nenhum item cadastrado nessa marca ainda</option>';
-    return items.map((it) => `<option value="${it.id}">${it.item}${it.group ? ' — ' + it.group : ''} (estoque: ${it.estoqueTotal})</option>`).join('');
+    return items.map((it) => `<option value="${it.id}">${it.item}${it.group ? ' — ' + it.group : ''} (PR: ${it.estoquePR} / SP: ${it.estoqueSP} / PE: ${it.estoquePE})</option>`).join('');
   }
 
   // 88ª rodada, pedido da Raquel: "em registro de saida coloque a opção
@@ -10202,7 +10210,8 @@
     logPendingItems.forEach((it, idx) => {
       const row = document.createElement('div');
       row.className = 'retirada-item-row';
-      row.innerHTML = `<span>${escapeHtml(BRAND_LABEL[it.brand] || it.brand)} — ${escapeHtml(it.item)} — quantidade: ${it.quantidade}</span>`;
+      const pracaLabel = it.praca ? ` — praça: ${escapeHtml(it.praca)}` : ' — praça: (registro antigo, sem praça)';
+      row.innerHTML = `<span>${escapeHtml(BRAND_LABEL[it.brand] || it.brand)} — ${escapeHtml(it.item)} — quantidade: ${it.quantidade}${pracaLabel}</span>`;
       const removeBtn = document.createElement('button');
       removeBtn.type = 'button';
       removeBtn.className = 'retirada-item-row-remove';
@@ -10229,6 +10238,7 @@
     $('#brindeLogFormEstado').value = row ? (row.estado || '') : '';
     $('#brindeLogFormCliente').value = row ? (row.cliente || '') : '';
     $('#brindeLogFormQuantidade').value = '1';
+    $('#brindeLogFormItemPraca').value = '';
     $('#brindeLogFormItemSelect').innerHTML = brindeLogItemOptionsHTML('debacco');
     $('#brindeLogFormMotivo').value = row ? (row.motivo || '') : '';
     $('#brindeLogFormError').hidden = true;
@@ -10253,6 +10263,7 @@
     const catalogItemId = $('#brindeLogFormItemSelect').value;
     const catalogItem = brindesCatalog.find((it) => it.id === catalogItemId);
     const quantidade = Number($('#brindeLogFormQuantidade').value);
+    const praca = $('#brindeLogFormItemPraca').value;
     if (!catalogItem) {
       $('#brindeLogFormError').textContent = 'Escolha o item da saída.';
       $('#brindeLogFormError').hidden = false;
@@ -10263,10 +10274,20 @@
       $('#brindeLogFormError').hidden = false;
       return;
     }
+    // 173ª rodada, pedido da Raquel: "deve descontar somente de onde está
+    // saindo, por isso deve ser obrigatório perguntar se é do PR, PE ou
+    // SP" -- sem a praça o backend não sabe de onde tirar, então aqui já
+    // trava antes mesmo de tentar salvar.
+    if (!praca) {
+      $('#brindeLogFormError').textContent = 'Escolha de qual praça (PR, SP ou PE) esse item está saindo.';
+      $('#brindeLogFormError').hidden = false;
+      return;
+    }
     $('#brindeLogFormError').hidden = true;
-    logPendingItems.push({ catalogItemId, item: catalogItem.item, quantidade, brand: catalogItem.brand });
+    logPendingItems.push({ catalogItemId, item: catalogItem.item, quantidade, brand: catalogItem.brand, praca });
     renderLogPendingItems();
     $('#brindeLogFormQuantidade').value = '1';
+    $('#brindeLogFormItemPraca').value = '';
   };
 
   $('#brindeLogFormSave').onclick = async () => {

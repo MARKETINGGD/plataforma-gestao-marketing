@@ -2859,7 +2859,7 @@
                  ITEM, junto com o Item e a Quantidade logo abaixo, pra
                  poder misturar itens de marcas diferentes numa mesma
                  saída -- cada um desconta do estoque da própria marca. -->
-            <label>Itens da saída <span class="muted" style="font-weight:400;">(desconta do estoque automaticamente, de cada marca)</span></label>
+            <label>Itens da saída <span class="muted" style="font-weight:400;">(desconta automaticamente do estoque da marca e da praça escolhida -- PR, SP ou PE)</span></label>
             <div id="brindeLogFormItemsList" class="retirada-items-list"></div>
             <p class="muted" id="brindeLogFormItemsEmpty" style="margin:2px 0 10px;">Nenhum item adicionado ainda — escolha a marca, o item e a quantidade abaixo, depois clique em "Adicionar item".</p>
             <div class="form-row">
@@ -2871,6 +2871,14 @@
               </div>
               <div><label>Item</label><select id="brindeLogFormItemSelect"></select></div>
               <div><label>Quantidade</label><input id="brindeLogFormQuantidade" type="number" min="1" step="1" placeholder="1"></div>
+              <div><label>Praça</label>
+                <select id="brindeLogFormItemPraca">
+                  <option value="">Selecione...</option>
+                  <option value="PR">PR</option>
+                  <option value="SP">SP</option>
+                  <option value="PE">PE</option>
+                </select>
+              </div>
             </div>
             <button type="button" class="btn-secondary" id="brindeLogFormAddItemBtn">+ Adicionar item à lista</button>
 

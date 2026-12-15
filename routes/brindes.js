@@ -82,33 +82,42 @@ function serializeCatalogItem(it) {
 // Internas (routes/retiradasInternas.js) continua exatamente como estava,
 // de propósito — não desconta (decisão da Raquel, mantida sem mudança).
 //
-// O catálogo guarda o estoque em 3 praças (PR/SP/PE) — o formulário de
-// saída não pergunta de qual praça o item saiu, então a baixa é feita em
-// cascata (primeiro PR, depois SP, depois PE), sem deixar nenhuma praça
-// ficar negativa. Guardamos exatamente quanto foi tirado de cada praça
-// (`estoqueDeduzido`) no próprio registro de saída, pra dar pra desfazer
-// certinho se o registro for editado ou excluído depois — mesmo espírito
-// de "reversível" já usado na sincronia Feiras→Budget (41ª rodada).
-function decrementCatalogStock(catalogItemId, quantidade) {
+// Correção (173ª rodada, pedido da Raquel: "deve descontar somente de onde
+// está saindo, por isso deve ser obrigatório perguntar se é do PR, PE ou
+// SP"): a 44ª rodada descontava em cascata (primeiro PR, depois SP, depois
+// PE) porque o formulário não perguntava de qual praça o item saía -- na
+// prática isso descontava da praça ERRADA sempre que a saída de verdade
+// era de SP/PE mas o PR ainda tinha saldo (ela via o número de SP/PE
+// intacto e, corretamente, concluía que "não descontou"). Agora a praça é
+// obrigatória por item (ver PRACAS abaixo) e o desconto é SÓ dessa praça,
+// nunca em cascata pras outras -- se a praça escolhida não tiver saldo
+// suficiente, a operação inteira é recusada ANTES de descontar qualquer
+// coisa (ver validateLogItems). Continuamos guardando exatamente quanto
+// foi tirado (`estoqueDeduzido`), mesmo formato de antes ({estoquePR,
+// estoqueSP, estoquePE}, agora sempre com só UM dos três diferente de
+// zero), pra manter compatível com restoreCatalogStock/restoreLogItemsDeduction
+// e com registros antigos (de antes desta rodada, que descontaram em
+// cascata e podem ter mais de uma praça diferente de zero).
+const PRACAS = ['PR', 'SP', 'PE'];
+function decrementCatalogStock(catalogItemId, quantidade, praca) {
   const qty = Math.max(0, Math.round(Number(quantidade) || 0));
-  if (!catalogItemId || !qty) return null;
+  if (!catalogItemId || !qty || !PRACAS.includes(praca)) return null;
   const item = db.get('brindesCatalog').find({ id: catalogItemId }).value();
   if (!item) return null;
-  let remaining = qty;
+  const field = 'estoque' + praca;
+  const current = Number(item[field]) || 0;
+  // Nunca deixa a praça ficar negativa (mesma cautela de sempre) -- em
+  // operação normal isso nunca deveria ser acionado, porque
+  // validateLogItems já recusou a saída antes se não tivesse saldo.
+  const take = Math.min(qty, current);
+  const updates = { [field]: current - take };
   const deduction = { estoquePR: 0, estoqueSP: 0, estoquePE: 0 };
-  const updates = {
-    estoquePR: Number(item.estoquePR) || 0,
-    estoqueSP: Number(item.estoqueSP) || 0,
-    estoquePE: Number(item.estoquePE) || 0
-  };
-  ['estoquePR', 'estoqueSP', 'estoquePE'].forEach((field) => {
-    if (remaining <= 0) return;
-    const take = Math.min(remaining, updates[field]);
-    updates[field] -= take;
-    deduction[field] = take;
-    remaining -= take;
-  });
-  updates.estoqueTotal = sumStock(updates.estoquePR, updates.estoqueSP, updates.estoquePE);
+  deduction[field] = take;
+  updates.estoqueTotal = sumStock(
+    field === 'estoquePR' ? updates.estoquePR : item.estoquePR,
+    field === 'estoqueSP' ? updates.estoqueSP : item.estoqueSP,
+    field === 'estoquePE' ? updates.estoquePE : item.estoquePE
+  );
   updates.updatedAt = new Date().toISOString();
   db.get('brindesCatalog').find({ id: catalogItemId }).assign(updates).write();
   return deduction;
@@ -398,49 +407,65 @@ function toQuantidadeLog(value) {
 
 // Valida a lista de itens da saída -- pelo menos 1, cada um vinculado a
 // um item de verdade do catálogo (sem opção de "avulso" aqui, diferente
-// de Retiradas Internas) e com quantidade válida (mínimo 1).
+// de Retiradas Internas), com quantidade válida (mínimo 1) e, desde a
+// 173ª rodada, com a praça (PR/SP/PE) obrigatória -- ver decrementCatalogStock
+// acima pro porquê.
 function validateLogItems(rawItems, existingItemsForEdit) {
   if (!Array.isArray(rawItems) || rawItems.length === 0) {
     return { error: 'Adicione pelo menos um item na saída.' };
   }
   const items = [];
-  const demandByItemId = new Map();
+  const demandByKey = new Map(); // chave "catalogItemId|PRACA" -> quantidade total pedida
   for (const raw of rawItems) {
     const catalogItemId = (raw && raw.catalogItemId) || null;
     const catalogRow = catalogItemId ? db.get('brindesCatalog').find({ id: catalogItemId }).value() : null;
     if (!catalogRow) return { error: 'Escolha o item de cada saída (item do catálogo não encontrado).' };
     const quantidade = toQuantidadeLog(raw && raw.quantidade);
     if (!quantidade) return { error: `Informe a quantidade de "${catalogRow.item}" (mínimo 1).` };
+    const praca = (raw && raw.praca) || null;
+    if (!PRACAS.includes(praca)) return { error: `Escolha a praça (PR, SP ou PE) de "${catalogRow.item}".` };
     // 96ª rodada: cada item carrega a própria marca (a do item do
     // catálogo escolhido) -- é isso que permite misturar marcas
     // diferentes numa mesma saída.
-    items.push({ catalogItemId, item: catalogRow.item, quantidade, brand: catalogRow.brand });
-    demandByItemId.set(catalogItemId, (demandByItemId.get(catalogItemId) || 0) + quantidade);
+    items.push({ catalogItemId, item: catalogRow.item, quantidade, brand: catalogRow.brand, praca });
+    const key = catalogItemId + '|' + praca;
+    demandByKey.set(key, (demandByKey.get(key) || 0) + quantidade);
   }
   // Correção (auditoria): antes de aceitar a saída, confere se o estoque
-  // somado (PR+SP+PE) de cada item é suficiente pra atender a quantidade
-  // pedida -- a baixa em cascata (decrementCatalogStock, acima) nunca
-  // deixa uma praça ficar negativa, mas sem checar ANTES ela simplesmente
-  // parava de descontar quando o estoque acabava, aplicando uma baixa
-  // PARCIAL silenciosa (pediu 100, só tinha 60, descontava 60 e ninguém
-  // percebia que faltaram 40). Agora rejeita a operação INTEIRA antes de
-  // descontar qualquer coisa. Soma por catalogItemId (não por linha), pra
-  // cobrir o caso do mesmo item aparecer em mais de uma linha da mesma
-  // saída.
-  const releasedByItemId = new Map();
+  // da PRAÇA ESCOLHIDA de cada item é suficiente pra atender a quantidade
+  // pedida -- sem checar ANTES, decrementCatalogStock simplesmente parava
+  // de descontar quando o estoque daquela praça acabava, aplicando uma
+  // baixa PARCIAL silenciosa (pediu 100, só tinha 60, descontava 60 e
+  // ninguém percebia que faltaram 40). Agora rejeita a operação INTEIRA
+  // antes de descontar qualquer coisa. Soma por catalogItemId+praça (não
+  // por linha), pra cobrir o caso do mesmo item na mesma praça aparecer em
+  // mais de uma linha da mesma saída.
+  const releasedByKey = new Map();
   (existingItemsForEdit || []).forEach((it) => {
-    if (!it.catalogItemId) return;
-    releasedByItemId.set(it.catalogItemId, (releasedByItemId.get(it.catalogItemId) || 0) + (Number(it.quantidade) || 0));
+    // Usa `estoqueDeduzido` (o que foi REALMENTE tirado de cada praça),
+    // não o campo `praca` do item -- isso cobre certinho tanto os itens
+    // novos (uma praça só) quanto os registros de antes desta rodada
+    // (deduzidos em cascata, às vezes espalhados por mais de uma praça).
+    if (!it.catalogItemId || !it.estoqueDeduzido) return;
+    PRACAS.forEach((p) => {
+      const taken = Number(it.estoqueDeduzido['estoque' + p]) || 0;
+      if (!taken) return;
+      const key = it.catalogItemId + '|' + p;
+      releasedByKey.set(key, (releasedByKey.get(key) || 0) + taken);
+    });
   });
-  for (const [catalogItemId, quantidadeTotal] of demandByItemId) {
+  for (const [key, quantidadeTotal] of demandByKey) {
+    const sep = key.lastIndexOf('|');
+    const catalogItemId = key.slice(0, sep);
+    const praca = key.slice(sep + 1);
     const catalogRow = db.get('brindesCatalog').find({ id: catalogItemId }).value();
     // `existingItemsForEdit` (só passado pelo PUT /log/:id) representa a
     // dedução do PRÓPRIO registro sendo editado -- como ela é desfeita e
     // refeita do zero nessa edição, esse valor volta a ficar "disponível"
     // e entra na conta do que tem pra validar a lista nova.
-    const disponivel = sumStock(catalogRow.estoquePR, catalogRow.estoqueSP, catalogRow.estoquePE) + (releasedByItemId.get(catalogItemId) || 0);
+    const disponivel = (Number(catalogRow['estoque' + praca]) || 0) + (releasedByKey.get(key) || 0);
     if (quantidadeTotal > disponivel) {
-      return { error: `Estoque insuficiente para "${catalogRow.item}": disponível ${disponivel}, pedido ${quantidadeTotal}.` };
+      return { error: `Estoque insuficiente de "${catalogRow.item}" na praça ${praca}: disponível ${disponivel}, pedido ${quantidadeTotal}.` };
     }
   }
   return { items };
@@ -450,7 +475,7 @@ function validateLogItems(rawItems, existingItemsForEdit) {
 // (pra dar pra desfazer certinho depois, mesmo espírito de sempre).
 function applyLogItemsDeduction(items) {
   return items.map((it) => Object.assign({}, it, {
-    estoqueDeduzido: it.catalogItemId ? decrementCatalogStock(it.catalogItemId, it.quantidade) : null
+    estoqueDeduzido: it.catalogItemId ? decrementCatalogStock(it.catalogItemId, it.quantidade, it.praca) : null
   }));
 }
 

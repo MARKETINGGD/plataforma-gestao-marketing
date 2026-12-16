@@ -9,6 +9,7 @@ const { logAudit } = require('../utils/audit');
 const { resolveUserName } = require('../utils/names');
 const budgetRouter = require('./budget');
 const shareLinks = require('../utils/shareLinks');
+const { notifyAcoesSazonais } = require('../utils/acoesSazonaisSync');
 
 const router = express.Router();
 
@@ -177,6 +178,39 @@ function serializeEvento(f) {
   return Object.assign({}, f, { updatedBy: resolveUserName(f.updatedById, f.updatedBy) });
 }
 
+// 176ª rodada, pedido da Raquel: "ao criar um evento ou uma feira, além de
+// ir o valor no budget, deve aparecer em gerenciamento de ações sazonais,
+// dentro de evento ou de feira, lá nos relatórios de ações ... E deve ter
+// a comunicação de lá e de cá". Até aqui, Eventos nunca tinha chamado
+// notifyAcoesSazonais nenhuma vez (decisão registrada na época, por falta
+// de confirmação de que o outro lado aceitaria) -- esta rodada criou a
+// rota que faltava do lado de lá (ver routes/integrations.js do dashboard
+// de Ações Sazonais) pros dois tipos, `sync-feira` e `sync-evento`. Mesmo
+// padrão de notifyAcoesSazonaisFeira em routes/feiras.js: manda a lista
+// INTEIRA de itens atualizada a cada chamada.
+function notifyAcoesSazonaisEvento(evento) {
+  const itens = (evento.itens || []).map((it) => ({
+    nome: it.nome,
+    fornecedor: it.fornecedor,
+    quantidade: it.quantidade,
+    valores: it.valores,
+    valoresAno: it.valoresAno,
+    total: it.total
+  }));
+  const total = itens.reduce((s, it) => s + (it.total || 0), 0);
+  notifyAcoesSazonais('sync-evento', {
+    brand: evento.brand,
+    nome: evento.nome,
+    ano: evento.ano,
+    fluxo: evento.fluxo,
+    dataInicio: evento.dataInicio,
+    dataFim: evento.dataFim,
+    sourceId: evento.id,
+    itens,
+    total
+  });
+}
+
 // ---------- Arquivos e links do evento (pedido da Raquel, rodada
 // "Feiras e Eventos": "nesses sub menus tem que ter a opção de cadastrar
 // a feira ou evento, colocar tudo ali, arquivos, orçamentos, informações,
@@ -316,14 +350,7 @@ router.post('/', requireAuth, requireEventosEdit, (req, res) => {
   };
   db.get('eventos').push(evento).write();
   logAudit({ user: req.user, entityType: 'evento', entityId: evento.id, entityLabel: `${evento.nome} ${evento.ano}`, action: 'create', details: `Evento criado: "${evento.nome} ${evento.ano}" (${evento.fluxo})` });
-  // Módulo "Eventos" (rodada "Feiras e Eventos", pedido da Raquel):
-  // estrutura idêntica à de Eventos acima, MAS sem o espelhamento
-  // automático em Ações Sazonais (notifyAcoesSazonais) -- aquele serviço
-  // separado (Railway) só tem um endpoint de integração pronto pra
-  // "evento" (ver utils/acoesSazonaisSync.js e routes/integrations.js de
-  // lá); como não dá pra confirmar que ele também aceita um evento vindo
-  // de cá, a sincronia foi deixada de fora por enquanto -- decisão
-  // avisada à Raquel, não um esquecimento.
+  notifyAcoesSazonaisEvento(evento); // 176ª rodada: aviso que faltava, ver comentário acima
   res.json({ evento: serializeEvento(evento) });
 });
 
@@ -343,6 +370,7 @@ router.put('/:id', requireAuth, requireEventosEdit, (req, res) => {
   db.get('eventos').find({ id: req.params.id }).assign(updates).write();
   logAudit({ user: req.user, entityType: 'evento', entityId: existing.id, entityLabel: `${updates.nome || existing.nome} ${updates.ano || existing.ano}`, action: 'update', details: 'Evento atualizado' });
   const updatedEvento = db.get('eventos').find({ id: req.params.id }).value();
+  notifyAcoesSazonaisEvento(updatedEvento);
   res.json({ evento: serializeEvento(updatedEvento) });
 });
 
@@ -354,6 +382,7 @@ router.delete('/:id', requireAuth, requireEventosEdit, (req, res) => {
   const eventoUploadDir = path.join(eventosUploadsRoot, existing.id);
   if (fs.existsSync(eventoUploadDir)) fs.rmSync(eventoUploadDir, { recursive: true, force: true });
   logAudit({ user: req.user, entityType: 'evento', entityId: existing.id, entityLabel: `${existing.nome} ${existing.ano}`, action: 'delete', details: `Evento excluído: "${existing.nome} ${existing.ano}"` });
+  notifyAcoesSazonais('sync-evento', { sourceId: existing.id, deleted: true });
   res.json({ ok: true });
 });
 
@@ -433,7 +462,9 @@ router.post('/:id/itens', requireAuth, requireEventosEdit, (req, res) => {
   const itens = [...(evento.itens || []), item];
   db.get('eventos').find({ id: req.params.id }).assign({ itens, updatedAt: new Date().toISOString(), updatedBy: req.user.name, updatedById: req.user.id }).write();
   logAudit({ user: req.user, entityType: 'eventoItem', entityId: item.id, entityLabel: item.nome, action: 'create', details: `Item lançado em "${evento.nome} ${evento.ano}": "${item.nome}" — criado também no Budget.` });
-  res.json({ evento: serializeEvento(db.get('eventos').find({ id: req.params.id }).value()) });
+  const eventoAtualizado = db.get('eventos').find({ id: req.params.id }).value();
+  notifyAcoesSazonaisEvento(eventoAtualizado);
+  res.json({ evento: serializeEvento(eventoAtualizado) });
 });
 
 router.put('/:id/itens/:itemId', requireAuth, requireEventosEdit, (req, res) => {
@@ -455,7 +486,9 @@ router.put('/:id/itens/:itemId', requireAuth, requireEventosEdit, (req, res) => 
   const itens = (evento.itens || []).map((it) => (it.id === item.id ? item : it));
   db.get('eventos').find({ id: req.params.id }).assign({ itens, updatedAt: new Date().toISOString(), updatedBy: req.user.name, updatedById: req.user.id }).write();
   logAudit({ user: req.user, entityType: 'eventoItem', entityId: item.id, entityLabel: item.nome, action: 'update', details: `Item de "${evento.nome} ${evento.ano}" atualizado.` });
-  res.json({ evento: serializeEvento(db.get('eventos').find({ id: req.params.id }).value()) });
+  const eventoAtualizado2 = db.get('eventos').find({ id: req.params.id }).value();
+  notifyAcoesSazonaisEvento(eventoAtualizado2);
+  res.json({ evento: serializeEvento(eventoAtualizado2) });
 });
 
 router.delete('/:id/itens/:itemId', requireAuth, requireEventosEdit, (req, res) => {
@@ -467,7 +500,13 @@ router.delete('/:id/itens/:itemId', requireAuth, requireEventosEdit, (req, res) 
   const itens = (evento.itens || []).filter((it) => it.id !== req.params.itemId);
   db.get('eventos').find({ id: req.params.id }).assign({ itens, updatedAt: new Date().toISOString(), updatedBy: req.user.name, updatedById: req.user.id }).write();
   logAudit({ user: req.user, entityType: 'eventoItem', entityId: existingItem.id, entityLabel: existingItem.nome, action: 'delete', details: `Item excluído de "${evento.nome} ${evento.ano}": "${existingItem.nome}"` });
-  res.json({ evento: serializeEvento(db.get('eventos').find({ id: req.params.id }).value()) });
+  const eventoAtualizado3 = db.get('eventos').find({ id: req.params.id }).value();
+  notifyAcoesSazonaisEvento(eventoAtualizado3);
+  res.json({ evento: serializeEvento(eventoAtualizado3) });
 });
+
+// 176ª rodada: idem (ver router.notifyAcoesSazonaisFeira em
+// routes/feiras.js), pra utils/backfillFeirasEventosAcoesSazonais176.js.
+router.notifyAcoesSazonaisEvento = notifyAcoesSazonaisEvento;
 
 module.exports = router;

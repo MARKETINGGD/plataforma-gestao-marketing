@@ -201,6 +201,13 @@ require('./utils/linkExpoRevestir2027FeiraItemsToBudget162').linkExpoRevestir202
 // `anoOrcamento` em routes/feiras.js).
 require('./utils/linkExpoRevestir2027FeiraItemsToBudget163').linkExpoRevestir2027FeiraItemsToBudget163();
 
+// 176ª rodada, pedido da Raquel: "tudo que já está cadastrado deve se
+// manter, precisa estar bem sincronizado" -- empurra TODAS as feiras e
+// eventos já cadastrados pra Ações Sazonais de uma vez (ver
+// utils/backfillFeirasEventosAcoesSazonais176.js), já que a sincronia nova
+// só dispara a partir de agora, em criações/edições futuras.
+require('./utils/backfillFeirasEventosAcoesSazonais176').backfillFeirasEventosAcoesSazonais176();
+
 // 158ª rodada, item #122, 5º ajuste: para retroativamente qualquer
 // cronômetro que tenha ficado preso rodando numa demanda que já estava
 // concluída/arquivada ANTES da correção de pararCronometrosRodando() subir

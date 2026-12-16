@@ -250,6 +250,45 @@ function serializeFeira(f) {
   return Object.assign({}, f, { updatedBy: resolveUserName(f.updatedById, f.updatedBy) });
 }
 
+// 176ª rodada, pedido da Raquel: "ao criar um evento ou uma feira, além de
+// ir o valor no budget, deve aparecer em gerenciamento de ações sazonais,
+// dentro de evento ou de feira, lá nos relatórios de ações ... E deve ter
+// a comunicação de lá e de cá". Até aqui, as 3 chamadas de
+// notifyAcoesSazonais('sync-feira', ...) espalhadas abaixo (criar/editar/
+// excluir a FEIRA) só mandavam nome/ano/marca -- nunca os itens -- e,
+// investigação confirmada nesta rodada, nem isso chegava a algum lugar: o
+// dashboard de Ações Sazonais nunca teve uma rota pra receber esse aviso
+// (corrigido do lado de lá nesta mesma rodada, ver routes/integrations.js
+// de lá). Esta função centraliza o payload completo (itens com valor mês
+// a mês, fluxo, datas), chamada tanto nas 3 rotas da FEIRA quanto nas 3
+// rotas de ITEM (criar/editar/excluir item também muda o que deveria
+// aparecer do outro lado). Sempre manda a lista INTEIRA de itens
+// atualizada -- mesma filosofia "substitui tudo" já usada em
+// syncItemToBudget, mais simples e seguro do que tentar diferenciar item a
+// item dos dois lados.
+function notifyAcoesSazonaisFeira(feira) {
+  const itens = (feira.itens || []).map((it) => ({
+    nome: it.nome,
+    fornecedor: it.fornecedor,
+    quantidade: it.quantidade,
+    valores: it.valores,
+    valoresAno: it.valoresAno,
+    total: it.total
+  }));
+  const total = itens.reduce((s, it) => s + (it.total || 0), 0);
+  notifyAcoesSazonais('sync-feira', {
+    brand: feira.brand,
+    nome: feira.nome,
+    ano: feira.ano,
+    fluxo: feira.fluxo,
+    dataInicio: feira.dataInicio,
+    dataFim: feira.dataFim,
+    sourceId: feira.id,
+    itens,
+    total
+  });
+}
+
 // ---------- Arquivos e links da feira (pedido da Raquel, rodada
 // "Feiras e Eventos": "nesses sub menus tem que ter a opção de cadastrar
 // a feira ou evento, colocar tudo ali, arquivos, orçamentos, informações,
@@ -411,9 +450,10 @@ router.post('/', requireAuth, requireFeirasEdit, (req, res) => {
   logAudit({ user: req.user, entityType: 'feira', entityId: feira.id, entityLabel: `${feira.nome} ${feira.ano}`, action: 'create', details: `Feira criada: "${feira.nome} ${feira.ano}" (${feira.fluxo})` });
   // 41ª rodada: se a feira ainda não existir como Ação ("Nova Feira") no
   // dashboard de Ações Sazonais, cria lá também — dedup por
-  // sourcePlataformaFeiraId (ver routes/integrations.js de lá). Best-effort
-  // (nunca falha a criação da feira aqui se o outro serviço não responder).
-  notifyAcoesSazonais('sync-feira', { brand: feira.brand, nome: feira.nome, ano: feira.ano, sourceFeiraId: feira.id });
+  // (sourcePlataformaId, sourcePlataformaKind) do lado de lá (ver
+  // routes/integrations.js de lá). Best-effort (nunca falha a criação da
+  // feira aqui se o outro serviço não responder).
+  notifyAcoesSazonaisFeira(feira);
   res.json({ feira: serializeFeira(feira) });
 });
 
@@ -437,7 +477,7 @@ router.put('/:id', requireAuth, requireFeirasEdit, (req, res) => {
   // espelhada em Ações Sazonais -- mesmo "sync-feira" best-effort já usado
   // na criação (ver POST / acima); sem isso a Ação ficava com nome/ano
   // antigos no outro dashboard (corrigido nesta rodada).
-  notifyAcoesSazonais('sync-feira', { brand: updatedFeira.brand, nome: updatedFeira.nome, ano: updatedFeira.ano, sourceFeiraId: updatedFeira.id });
+  notifyAcoesSazonaisFeira(updatedFeira);
   res.json({ feira: serializeFeira(updatedFeira) });
 });
 
@@ -455,7 +495,7 @@ router.delete('/:id', requireAuth, requireFeirasEdit, (req, res) => {
   // pra o outro dashboard saber que a feira de origem sumiu (best-effort,
   // mesmo padrão "nunca trava a resposta" de sempre; corrigido nesta
   // rodada -- antes a Ação ficava apontando pra uma feira inexistente).
-  notifyAcoesSazonais('sync-feira', { brand: existing.brand, nome: existing.nome, ano: existing.ano, sourceFeiraId: existing.id, deleted: true });
+  notifyAcoesSazonais('sync-feira', { sourceId: existing.id, deleted: true });
   res.json({ ok: true });
 });
 
@@ -535,7 +575,9 @@ router.post('/:id/itens', requireAuth, requireFeirasEdit, (req, res) => {
   const itens = [...(feira.itens || []), item];
   db.get('feiras').find({ id: req.params.id }).assign({ itens, updatedAt: new Date().toISOString(), updatedBy: req.user.name, updatedById: req.user.id }).write();
   logAudit({ user: req.user, entityType: 'feiraItem', entityId: item.id, entityLabel: item.nome, action: 'create', details: `Item lançado em "${feira.nome} ${feira.ano}": "${item.nome}" — criado também no Budget.` });
-  res.json({ feira: serializeFeira(db.get('feiras').find({ id: req.params.id }).value()) });
+  const feiraAtualizada = db.get('feiras').find({ id: req.params.id }).value();
+  notifyAcoesSazonaisFeira(feiraAtualizada); // 176ª rodada: item novo também precisa aparecer do outro lado
+  res.json({ feira: serializeFeira(feiraAtualizada) });
 });
 
 router.put('/:id/itens/:itemId', requireAuth, requireFeirasEdit, (req, res) => {
@@ -562,7 +604,9 @@ router.put('/:id/itens/:itemId', requireAuth, requireFeirasEdit, (req, res) => {
   const itens = (feira.itens || []).map((it) => (it.id === item.id ? item : it));
   db.get('feiras').find({ id: req.params.id }).assign({ itens, updatedAt: new Date().toISOString(), updatedBy: req.user.name, updatedById: req.user.id }).write();
   logAudit({ user: req.user, entityType: 'feiraItem', entityId: item.id, entityLabel: item.nome, action: 'update', details: `Item de "${feira.nome} ${feira.ano}" atualizado.` });
-  res.json({ feira: serializeFeira(db.get('feiras').find({ id: req.params.id }).value()) });
+  const feiraAtualizada2 = db.get('feiras').find({ id: req.params.id }).value();
+  notifyAcoesSazonaisFeira(feiraAtualizada2);
+  res.json({ feira: serializeFeira(feiraAtualizada2) });
 });
 
 router.delete('/:id/itens/:itemId', requireAuth, requireFeirasEdit, (req, res) => {
@@ -574,7 +618,9 @@ router.delete('/:id/itens/:itemId', requireAuth, requireFeirasEdit, (req, res) =
   const itens = (feira.itens || []).filter((it) => it.id !== req.params.itemId);
   db.get('feiras').find({ id: req.params.id }).assign({ itens, updatedAt: new Date().toISOString(), updatedBy: req.user.name, updatedById: req.user.id }).write();
   logAudit({ user: req.user, entityType: 'feiraItem', entityId: existingItem.id, entityLabel: existingItem.nome, action: 'delete', details: `Item excluído de "${feira.nome} ${feira.ano}": "${existingItem.nome}"` });
-  res.json({ feira: serializeFeira(db.get('feiras').find({ id: req.params.id }).value()) });
+  const feiraAtualizada3 = db.get('feiras').find({ id: req.params.id }).value();
+  notifyAcoesSazonaisFeira(feiraAtualizada3);
+  res.json({ feira: serializeFeira(feiraAtualizada3) });
 });
 
 // 162ª rodada: expõe essas duas funções (já usadas/testadas pela sincronia
@@ -584,5 +630,9 @@ router.delete('/:id/itens/:itemId', requireAuth, requireFeirasEdit, (req, res) =
 // Mesmo padrão já usado por routes/budget.js (router.FLUXOS_BY_BRAND = ...).
 router.createBudgetEntriesForItem = createBudgetEntriesForItem;
 router.removeBudgetEntriesForItem = removeBudgetEntriesForItem;
+// 176ª rodada: idem, pra utils/backfillFeirasEventosAcoesSazonais176.js
+// poder reaproveitar o mesmo payload/lógica de sincronia com Ações
+// Sazonais usado nas rotas normais, sem duplicar.
+router.notifyAcoesSazonaisFeira = notifyAcoesSazonaisFeira;
 
 module.exports = router;

@@ -2462,6 +2462,21 @@
             <div><label>Quantidade</label><input id="eventoItemFormQuantidade" type="number" step="1"></div>
             <div><label>Observações</label><input id="eventoItemFormObservacoes" type="text"></div>
           </div>
+          <!-- 176ª rodada, pedido da Raquel (print "BEL LAR CONECTA 2027"):
+               "lancei o evento e o valor, para 2027, com pagamento em
+               dezembro, mas não consigo escolher o ano de pagamento, terá
+               eventos pro ano seguinte com pagamento no ano anterior ou que
+               vão até o ano seguinte" -- mesmo campo (anoOrcamento) + mesmo
+               campinho de ano por mês que já existe em Feiras desde a 164ª/
+               165ª rodada (ver feiraItemFormAnoOrcamento acima e
+               routes/eventos.js). -->
+          <div class="form-row">
+            <div>
+              <label>Ano orçamentário deste item (opcional)</label>
+              <input id="eventoItemFormAnoOrcamento" type="number" step="1" placeholder="deixe em branco pra usar o ano do evento">
+              <p class="muted" id="eventoItemFormAnoOrcamentoHint" style="margin-top:4px;"></p>
+            </div>
+          </div>
           <label>Valor por mês (R$)</label>
           <div class="feira-item-months" id="eventoItemFormMonths"></div>
           <p class="muted">Total: <span id="eventoItemFormTotal">R$ 0,00</span></p>

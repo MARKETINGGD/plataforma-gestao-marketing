@@ -60,14 +60,42 @@ function sanitizeValores(raw) {
   for (let i = 0; i < 12; i++) out.push(numOrNull(arr[i]));
   return out;
 }
+// 176ª rodada, pedido da Raquel (print "BEL LAR CONECTA 2027", evento
+// 2027 com parcela de pagamento em Dezembro que na prática cai num ano
+// diferente do ano do evento): "terá eventos pro ano seguinte com
+// pagamento no ano anterior ou que vão até o ano seguinte" -- mesmo
+// mecanismo já usado em Feiras desde a 164ª/165ª rodada (ver
+// routes/feiras.js pro histórico completo): `item.anoOrcamento`
+// (opcional) é o ano "padrão" do item inteiro quando ele é todo pago num
+// ano diferente do `evento.ano`; `item.valoresAno[idx]` (opcional, 12
+// posições, igual `valores`) é o ajuste fino mês a mês, pro caso raro de
+// um ÚNICO item ter parcelas em anos diferentes (ex.: Dezembro ainda no
+// ano do evento, Janeiro/Fevereiro já no ano seguinte). Quando nenhum dos
+// dois é preenchido, continua usando `evento.ano` pra todo mundo --
+// comportamento idêntico ao de antes, nada muda pra quem nunca precisou
+// disso.
+function numOrNullAno(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = parseInt(v, 10);
+  return n ? n : null;
+}
+function sanitizeValoresAno(raw) {
+  const arr = Array.isArray(raw) ? raw : [];
+  const out = [];
+  for (let i = 0; i < 12; i++) out.push(numOrNullAno(arr[i]));
+  return out;
+}
 function sanitizeItem(body, existing) {
   const it = existing ? { ...existing } : { id: nanoid(), origem: 'manual', budgetEntryIds: [] };
   if (body.nome !== undefined) it.nome = str(body.nome);
   if (body.quantidade !== undefined) it.quantidade = numOrNull(body.quantidade);
   if (body.fornecedor !== undefined) it.fornecedor = str(body.fornecedor);
   if (body.observacoes !== undefined) it.observacoes = str(body.observacoes);
+  if (body.anoOrcamento !== undefined) it.anoOrcamento = numOrNullAno(body.anoOrcamento);
   if (body.valores !== undefined) it.valores = sanitizeValores(body.valores);
   if (!it.valores) it.valores = sanitizeValores([]);
+  if (body.valoresAno !== undefined) it.valoresAno = sanitizeValoresAno(body.valoresAno);
+  if (!it.valoresAno) it.valoresAno = sanitizeValoresAno([]);
   it.total = it.valores.reduce((s, v) => s + (v || 0), 0);
   return it;
 }
@@ -87,19 +115,36 @@ function removeBudgetEntriesForItem(item) {
     db.get('budgetEntries').remove({ id }).write();
   });
 }
-function createBudgetEntriesForItem(evento, item, req) {
+// 176ª rodada: ano calculado mês a mês (igual routes/feiras.js) --
+// `item.valoresAno[idx]` tem prioridade, senão `item.anoOrcamento`, senão
+// `evento.ano` (padrão de sempre). Também passou a preservar o
+// "Realizado" já digitado manualmente no Budget ao editar o item (mesma
+// correção de perda de dado feita em Feiras na 161ª rodada) -- antes,
+// editar um item de evento (ex.: só corrigir o fornecedor) apagava e
+// recriava os lançamentos do zero, zerando qualquer Realizado que já
+// tivesse sido lançado naquele mês.
+function createBudgetEntriesForItem(evento, item, req, realizadoPorMes) {
   const now = new Date().toISOString();
   const ids = [];
-  (item.valores || []).forEach((valor, idx) => {
-    if (valor === null || valor === undefined || valor === 0) return;
+  const valores = item.valores || [];
+  const valoresAno = item.valoresAno || [];
+  const anoPadraoItem = item.anoOrcamento || evento.ano;
+  for (let idx = 0; idx < 12; idx++) {
+    const month = idx + 1;
+    const valor = valores[idx];
+    const anoDoMes = valoresAno[idx] || anoPadraoItem;
+    const temValor = valor !== null && valor !== undefined && valor !== 0;
+    const realizadoExistente = (realizadoPorMes && realizadoPorMes[month] !== undefined) ? realizadoPorMes[month] : null;
+    const temRealizado = realizadoExistente !== null && realizadoExistente !== undefined;
+    if (!temValor && !temRealizado) continue; // nada pra lançar nesse mês
     const entry = {
       id: nanoid(),
       brand: evento.brand,
       category: evento.fluxo,
-      year: evento.ano,
-      month: idx + 1,
-      planejado: valor,
-      realizado: null,
+      year: anoDoMes,
+      month,
+      planejado: temValor ? valor : null,
+      realizado: realizadoExistente,
       notes: `Lançado automaticamente pelo evento "${evento.nome} ${evento.ano}".`,
       fornecedor: item.fornecedor || '',
       tituloCompra: item.nome || '',
@@ -113,12 +158,19 @@ function createBudgetEntriesForItem(evento, item, req) {
     };
     db.get('budgetEntries').push(entry).write();
     ids.push(entry.id);
-  });
+  }
   return ids;
 }
 function syncItemToBudget(evento, item, req) {
+  const realizadoPorMes = {};
+  (item.budgetEntryIds || []).forEach((id) => {
+    const entry = db.get('budgetEntries').find({ id }).value();
+    if (entry && entry.realizado !== null && entry.realizado !== undefined) {
+      realizadoPorMes[entry.month] = entry.realizado;
+    }
+  });
   removeBudgetEntriesForItem(item);
-  item.budgetEntryIds = createBudgetEntriesForItem(evento, item, req);
+  item.budgetEntryIds = createBudgetEntriesForItem(evento, item, req, realizadoPorMes);
 }
 
 function serializeEvento(f) {

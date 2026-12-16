@@ -15841,10 +15841,18 @@
     }
   };
 
-  function renderEventoItemMonths(valores) {
+  // 176ª rodada: mesmo campinho de ano por mês que já existe em Feiras
+  // (ver renderFeiraItemMonths/readFeiraItemMonthsAno acima) -- "ano
+  // padrão" vem de anoOrcamento do item (se preenchido) ou do ano do
+  // evento, e cada mês pode sobrescrever esse padrão individualmente.
+  function renderEventoItemMonths(valores, valoresAno, anoPadraoItem) {
     const wrap = $('#eventoItemFormMonths');
     wrap.innerHTML = MESES_CURTO.map((m, idx) => `
-      <div><label>${m}</label><input type="number" step="0.01" data-month-input="${idx}" value="${valores && valores[idx] !== null && valores[idx] !== undefined ? valores[idx] : ''}"></div>
+      <div>
+        <label>${m}</label>
+        <input type="number" step="0.01" data-month-input="${idx}" value="${valores && valores[idx] !== null && valores[idx] !== undefined ? valores[idx] : ''}">
+        <input type="number" step="1" class="feira-item-month-ano" data-month-ano-input="${idx}" value="${valoresAno && valoresAno[idx] !== null && valoresAno[idx] !== undefined ? valoresAno[idx] : ''}" placeholder="${anoPadraoItem || ''}" title="Ano deste mês, se for diferente do padrão (${anoPadraoItem || 'do evento'})">
+      </div>
     `).join('');
     $all('[data-month-input]').forEach((inp) => { inp.oninput = updateEventoItemFormTotal; });
     updateEventoItemFormTotal();
@@ -15853,6 +15861,12 @@
     return MESES_CURTO.map((m, idx) => {
       const v = $(`[data-month-input="${idx}"]`).value;
       return v === '' ? null : Number(v);
+    });
+  }
+  function readEventoItemMonthsAno() {
+    return MESES_CURTO.map((m, idx) => {
+      const v = $(`[data-month-ano-input="${idx}"]`).value;
+      return v === '' ? null : parseInt(v, 10);
     });
   }
   function updateEventoItemFormTotal() {
@@ -15870,7 +15884,16 @@
     $('#eventoItemFormFornecedor').value = item ? (item.fornecedor || '') : '';
     $('#eventoItemFormQuantidade').value = item && item.quantidade !== null && item.quantidade !== undefined ? item.quantidade : '';
     $('#eventoItemFormObservacoes').value = item ? (item.observacoes || '') : '';
-    renderEventoItemMonths(item ? item.valores : null);
+    // 176ª rodada: campo opcional de "ano orçamentário" por item, mesmo
+    // padrão de Feiras -- deixa em branco pra herdar o ano do evento.
+    $('#eventoItemFormAnoOrcamento').value = item && item.anoOrcamento ? item.anoOrcamento : '';
+    const eventoDoItem = eventosItems.find((f) => f.id === eventoId);
+    const anoPadraoEvento = eventoDoItem ? eventoDoItem.ano : null;
+    const anoPadraoItem = (item && item.anoOrcamento) || anoPadraoEvento;
+    $('#eventoItemFormAnoOrcamentoHint').textContent = anoPadraoEvento
+      ? `Em branco, usa o ano deste evento: ${anoPadraoEvento}. Precisa de um mês num ano diferente (ex.: parcela que cai no ano anterior ou no ano seguinte)? Marque o ano só naquele mês, no campinho pequeno abaixo do valor.`
+      : '';
+    renderEventoItemMonths(item ? item.valores : null, item ? item.valoresAno : null, anoPadraoItem);
     $('#eventoItemFormError').hidden = true;
     $('#eventoItemFormWrap').hidden = false;
   }
@@ -15887,7 +15910,9 @@
       fornecedor: $('#eventoItemFormFornecedor').value.trim(),
       quantidade: $('#eventoItemFormQuantidade').value || null,
       observacoes: $('#eventoItemFormObservacoes').value.trim(),
-      valores: readEventoItemMonths()
+      anoOrcamento: $('#eventoItemFormAnoOrcamento').value || null,
+      valores: readEventoItemMonths(),
+      valoresAno: readEventoItemMonthsAno()
     };
     try {
       if (editingEventoItemId) {

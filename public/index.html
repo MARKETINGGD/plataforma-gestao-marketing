@@ -2413,6 +2413,15 @@
             <div><label>Data de início -- opcional, pra aparecer na Agenda</label><input id="eventoFormDataInicio" type="date"></div>
             <div><label>Data de fim -- deixe em branco se for só 1 dia</label><input id="eventoFormDataFim" type="date"></div>
           </div>
+          <!-- 176ª rodada, pedido da Raquel: ela não sabia que precisava
+               abrir "+ Item" (botão na lista de eventos, depois de salvar)
+               pra lançar um valor -- esse cadastro aqui (nome/marca/fluxo/
+               datas) sozinho não entra no Budget, só serve pra criar o
+               evento. O aviso abaixo deixa isso explícito, sem mudar nenhuma
+               regra: o fluxo de sincronia com o Budget continua sendo por
+               Item (ver syncItemToBudget em routes/eventos.js), igual já
+               funciona em Feiras. -->
+          <p class="muted">Esse cadastro aqui ainda não lança nada no Budget. Depois de salvar, clique em "+ Item" na lista de eventos e preencha o valor mês a mês -- é isso que entra no Budget como planejado.</p>
           <label>Informações</label>
           <textarea id="eventoFormInformacoes" rows="3" placeholder="Qualquer informação geral sobre o evento (contrato, contato do organizador, observações...)"></textarea>
 

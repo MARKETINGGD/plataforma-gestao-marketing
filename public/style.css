@@ -1616,7 +1616,22 @@ button{font-weight:700;}
    ".no-print" na hora de imprimir/exportar, deixando só o conteúdo da
    tela atual -- funciona pra QUALQUER tela da Papoi, não só uma. */
 @media print{
-  .sidebar,.no-print,#notifToast,#chatWidget,.global-upload-indicator{display:none!important;}
+  /* 176ª rodada, pedido da Raquel (com print mostrando o símbolo de mensagem
+     cobrindo valores do relatório comparativo por fluxo do Budget): o
+     balãozinho de Chat da Equipe (#chatWidgetToggle, o botão redondo 💬 fixo
+     no canto da tela) nunca tinha entrado nessa lista -- só o PAINEL aberto
+     do chat (#chatWidget) e o toast de notificação (#notifToast) eram
+     escondidos na impressão/exportação de PDF. Como o botão fica sempre
+     visível (quem tem acesso ao chat), ele aparecia por cima da tabela em
+     TODO relatório exportado (Budget, Brindes, Expositores, etc -- todos
+     usam o mesmo window.print() + essa mesma regra, ver exportViewToPdf em
+     app.js). Agora também escondemos: o botão redondo do chat, as
+     janelinhas flutuantes de conversa abertas (.chat-floating-windows) e
+     qualquer aviso tipo toast (.chat-widget-badge/.chat-widget-toast, que
+     cobre tanto #notifToast quanto #chatWidgetToast). Nenhuma regra de
+     negócio mudou -- só a impressão/PDF deixou de mostrar esses elementos
+     flutuantes da interface. */
+  .sidebar,.no-print,#notifToast,#chatWidget,#chatWidgetToggle,.chat-floating-windows,.chat-widget-toast,.global-upload-indicator{display:none!important;}
   main.content{margin:0!important;padding:12px!important;background:#fff!important;}
   body{background:#fff!important;}
 }

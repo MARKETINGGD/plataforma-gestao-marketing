@@ -1634,6 +1634,52 @@ button{font-weight:700;}
   .sidebar,.no-print,#notifToast,#chatWidget,#chatWidgetToggle,.chat-floating-windows,.chat-widget-toast,.global-upload-indicator{display:none!important;}
   main.content{margin:0!important;padding:12px!important;background:#fff!important;}
   body{background:#fff!important;}
+
+  /* 176ª rodada (parte 2), pedido da Raquel: no relatório Planejado/Realizado
+     do Budget (tabela por fornecedor/fluxo com os 12 meses em coluna, ver
+     #budgetPivotWrap/.budget-pivot-table acima), ao exportar/imprimir só
+     saíam os primeiros meses (Jan a Abr mais ou menos) -- o resto (Mai em
+     diante) sumia do PDF. Causa raiz: o container dessa tabela tem rolagem
+     horizontal própria (overflow-x:auto), só pensada pra tela -- na
+     impressão, o que ficava "fora da parte visível" da rolagem some, não é
+     levado pra outra página. A regra de baixo é genérica (qualquer
+     container com `overflow-x` no style inline), porque pelo menos mais uma
+     tela usa o mesmo padrão (Estoque de Expositores) e teria o mesmo
+     problema.
+     Só tirar a rolagem não bastava: com 17 colunas, a tabela inteira é bem
+     mais larga que qualquer página, mesmo em Paisagem -- ia ficar cortada
+     na borda do papel do mesmo jeito. Por isso, só na impressão, a tabela
+     fica bem mais compacta (fonte e espaçamento bem menores, Fornecedor/
+     Título quebram linha em vez de uma linha só) e a coluna de excluir
+     lançamento (não faz sentido no papel) some -- sobrando só espaço pra
+     Fornecedor/Título/Qtd./os 12 meses/Total caberem dentro da largura da
+     página, sem cortar nenhum mês. */
+  [style*="overflow-x"]{overflow-x:visible!important;overflow:visible!important;}
+  #budgetPivotHeaderRow th:last-child{display:none!important;}
+  .budget-pivot-row-actions,.budget-pivot-pago-btn{display:none!important;}
+  /* `table-layout:fixed` -- cada coluna tem largura fixa (abaixo, em % da
+     página), não mexe mais pelo tamanho do próprio conteúdo. É o que
+     garante que a tabela INTEIRA nunca passa da largura da página,
+     mesmo com nome de fornecedor grande -- sem isso (table-layout:auto),
+     o navegador deixa a tabela crescer o quanto precisar pra nenhuma
+     célula quebrar linha, e ela volta a passar da página. */
+  /* A tabela também tem a classe genérica `.data-table` (font-size:13px
+     fixo, ver regra de tela), que GANHA da herança por especificidade --
+     por isso o font-size da impressão precisa ir direto no th/td abaixo
+     (com !important), não só na tabela. */
+  .budget-pivot-table{width:100%!important;table-layout:fixed!important;}
+  .budget-pivot-table th,.budget-pivot-table td{padding:2px 2px!important;font-size:7.5px!important;}
+  /* Só Fornecedor/Título (1ª/2ª coluna) quebram linha -- os valores em R$ de
+     cada mês continuam numa linha só (herdam o `white-space:nowrap` normal
+     da tabela, ver regra de tela acima), senão o número quebrava no meio
+     ("3.750," numa linha, "00" na outra), ilegível. As colunas de mês
+     ganharam a maior fatia da largura (6% cada), porque precisam caber o
+     maior valor já lançado (ex.: "R$ 138.585,61") numa linha só. */
+  .budget-pivot-table th:nth-child(1),.budget-pivot-table td:nth-child(1){width:9%;white-space:normal!important;overflow-wrap:break-word;word-break:break-word;}
+  .budget-pivot-table th:nth-child(2),.budget-pivot-table td:nth-child(2){width:10%;white-space:normal!important;overflow-wrap:break-word;word-break:break-word;}
+  .budget-pivot-table th:nth-child(3),.budget-pivot-table td:nth-child(3){width:3%;white-space:normal!important;overflow-wrap:break-word;word-break:break-word;}
+  .budget-pivot-table th:nth-child(n+4):nth-child(-n+15),.budget-pivot-table td:nth-child(n+4):nth-child(-n+15){width:6%;}
+  .budget-pivot-table th:nth-child(16),.budget-pivot-table td:nth-child(16){width:7%;}
 }
 
 /* ======================================================================
